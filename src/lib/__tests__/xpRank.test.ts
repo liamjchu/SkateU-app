@@ -5,8 +5,10 @@ import {
   XP_RANK_LABELS,
   avatarOuterSize,
   clampXp,
+  formatRewardedAdResetLabel,
   formatXpEventLine,
   formatXpGainToast,
+  msUntilNextUtcDay,
   nextRank,
   parseXpEventReason,
   parseXpRank,
@@ -104,5 +106,21 @@ describe('xpRank', () => {
       title: '+5 XP',
       message: 'Thanks for watching',
     });
+  });
+
+  it('counts down to the next UTC midnight for rewarded ad resets', () => {
+    // 2026-12-10 18:47:30 UTC → 5h 12m 30s until midnight
+    const afternoon = Date.UTC(2026, 11, 10, 18, 47, 30);
+    expect(msUntilNextUtcDay(afternoon)).toBe(
+      5 * 3600 * 1000 + 12 * 60 * 1000 + 30 * 1000
+    );
+    expect(formatRewardedAdResetLabel(afternoon)).toBe('Next ad in 5h 12m');
+
+    // Under one hour: show minutes and seconds
+    const nearMidnight = Date.UTC(2026, 11, 10, 23, 50, 45);
+    expect(formatRewardedAdResetLabel(nearMidnight)).toBe('Next ad in 9m 15s');
+
+    const exactlyMidnight = Date.UTC(2026, 11, 11, 0, 0, 0);
+    expect(msUntilNextUtcDay(exactlyMidnight)).toBe(24 * 3600 * 1000);
   });
 });

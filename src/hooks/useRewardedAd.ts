@@ -4,6 +4,8 @@
 export type UseRewardedAdResult = {
   canShowCta: boolean;
   adsRemaining: number;
+  /** True after the first daily-status fetch attempt finishes. */
+  statusReady: boolean;
   isLoaded: boolean;
   isLoading: boolean;
   isShowing: boolean;
@@ -14,6 +16,7 @@ export type UseRewardedAdResult = {
 const EMPTY_RESULT: UseRewardedAdResult = {
   canShowCta: false,
   adsRemaining: 0,
+  statusReady: false,
   isLoaded: false,
   isLoading: false,
   isShowing: false,

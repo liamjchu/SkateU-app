@@ -18,6 +18,8 @@ export type UseRewardedAdResult = {
   /** True when under daily cap and a rewarded ad is ready to show. */
   canShowCta: boolean;
   adsRemaining: number;
+  /** True after the first daily-status fetch attempt finishes. */
+  statusReady: boolean;
   isLoaded: boolean;
   isLoading: boolean;
   isShowing: boolean;
@@ -34,6 +36,7 @@ export function useRewardedAd(): UseRewardedAdResult {
   const [isLoading, setIsLoading] = useState(false);
   const [isShowing, setIsShowing] = useState(false);
   const [adsRemaining, setAdsRemaining] = useState(0);
+  const [statusReady, setStatusReady] = useState(false);
 
   const adRef = useRef<RewardedAd | null>(null);
   const unsubscribersRef = useRef<Array<() => void>>([]);
@@ -188,6 +191,7 @@ export function useRewardedAd(): UseRewardedAdResult {
       setIsLoading(false);
       setIsShowing(false);
       setAdsRemaining(0);
+      setStatusReady(false);
       clearListeners();
       adRef.current = null;
       return;
@@ -199,6 +203,9 @@ export function useRewardedAd(): UseRewardedAdResult {
       try {
         await initializeAdMob();
       } catch {
+        if (!cancelled) {
+          setStatusReady(true);
+        }
         return;
       }
       if (cancelled) {
@@ -211,6 +218,7 @@ export function useRewardedAd(): UseRewardedAdResult {
       const remaining = status?.adsRemaining ?? REWARDED_ADS_PER_DAY;
       setAdsRemaining(remaining);
       adsRemainingRef.current = remaining;
+      setStatusReady(true);
       if (remaining > 0) {
         loadAd();
       }
@@ -260,6 +268,7 @@ export function useRewardedAd(): UseRewardedAdResult {
   return {
     canShowCta: adsRemaining > 0 && isLoaded && !isShowing,
     adsRemaining,
+    statusReady,
     isLoaded,
     isLoading,
     isShowing,
