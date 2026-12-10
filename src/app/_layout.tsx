@@ -52,6 +52,7 @@ import { useXpFeedbackStore } from '../store/xpFeedbackStore';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { useSyncSavedSchools } from '../hooks/useSyncSavedSchools';
 import { useXpFeedback } from '../hooks/useXpFeedback';
+import { initializeAdMob } from '../lib/adMob';
 import {
     AnalyticsProvider,
     captureAnalyticsScreen,
@@ -159,6 +160,10 @@ function RootLayout() {
     // Restore any persisted Supabase session and subscribe to auth changes.
     initAuth();
   }, [initAuth]);
+
+  useEffect(() => {
+    void initializeAdMob().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (userId) {

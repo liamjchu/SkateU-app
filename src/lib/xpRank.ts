@@ -15,6 +15,33 @@ export {
 export const XP_PER_APPROVED_SPOT = 10;
 export const XP_PER_LIKE_RECEIVED = 5;
 export const XP_PER_COMMENT_RECEIVED = 1;
+export const XP_PER_REWARDED_AD = 5;
+export const REWARDED_ADS_PER_DAY = 3;
+
+/** Milliseconds until the next UTC midnight (when daily ad claims reset). */
+export function msUntilNextUtcDay(nowMs: number = Date.now()): number {
+  const now = new Date(nowMs);
+  const nextUtcMidnight = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1
+  );
+  return Math.max(0, nextUtcMidnight - nowMs);
+}
+
+/** Live countdown label until the next UTC day, e.g. "Next ad in 5h 12m". */
+export function formatRewardedAdResetLabel(nowMs: number = Date.now()): string {
+  const ms = msUntilNextUtcDay(nowMs);
+  const totalSeconds = Math.ceil(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `Next ad in ${hours}h ${minutes}m`;
+  }
+  return `Next ad in ${minutes}m ${seconds}s`;
+}
 
 export const XP_RANK_LABELS: Record<XpRank, string> = {
   hobbyist: 'Hobbyist',
@@ -173,6 +200,8 @@ export function formatXpEventLine(input: {
       return `${signed} · Comment on${spot || ' your spot'}`;
     case 'comment_removed':
       return `${signed} · Comment removed${spot ? ` on${spot}` : ''}`;
+    case 'rewarded_ad':
+      return `${signed} · Watched ad`;
   }
 }
 
@@ -190,6 +219,9 @@ export function formatXpGainToast(
   }
   if (reason === 'comment_received') {
     return { title, message: 'New comment' };
+  }
+  if (reason === 'rewarded_ad') {
+    return { title, message: 'Thanks for watching' };
   }
   return { title, message: 'Your spots earned more XP.' };
 }
