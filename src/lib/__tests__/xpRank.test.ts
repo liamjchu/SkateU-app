@@ -90,4 +90,19 @@ describe('xpRank', () => {
     expect(XP_PER_COMMENT_RECEIVED).toBe(1);
     expect(avatarOuterSize(16)).toBeGreaterThan(16);
   });
+
+  it('formats rewarded ad history and toast copy', () => {
+    expect(parseXpEventReason('rewarded_ad')).toBe('rewarded_ad');
+    expect(
+      formatXpEventLine({
+        delta: 5,
+        reason: 'rewarded_ad',
+        spotName: null,
+      })
+    ).toBe('+5 · Watched ad');
+    expect(formatXpGainToast(5, 'rewarded_ad')).toEqual({
+      title: '+5 XP',
+      message: 'Thanks for watching',
+    });
+  });
 });

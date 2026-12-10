@@ -15,6 +15,8 @@ export {
 export const XP_PER_APPROVED_SPOT = 10;
 export const XP_PER_LIKE_RECEIVED = 5;
 export const XP_PER_COMMENT_RECEIVED = 1;
+export const XP_PER_REWARDED_AD = 5;
+export const REWARDED_ADS_PER_DAY = 3;
 
 export const XP_RANK_LABELS: Record<XpRank, string> = {
   hobbyist: 'Hobbyist',
@@ -173,6 +175,8 @@ export function formatXpEventLine(input: {
       return `${signed} · Comment on${spot || ' your spot'}`;
     case 'comment_removed':
       return `${signed} · Comment removed${spot ? ` on${spot}` : ''}`;
+    case 'rewarded_ad':
+      return `${signed} · Watched ad`;
   }
 }
 
@@ -190,6 +194,9 @@ export function formatXpGainToast(
   }
   if (reason === 'comment_received') {
     return { title, message: 'New comment' };
+  }
+  if (reason === 'rewarded_ad') {
+    return { title, message: 'Thanks for watching' };
   }
   return { title, message: 'Your spots earned more XP.' };
 }

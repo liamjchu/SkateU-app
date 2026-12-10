@@ -66,7 +66,8 @@ create table if not exists public.xp_events (
         'like_received',
         'like_removed',
         'comment_received',
-        'comment_removed'
+        'comment_removed',
+        'rewarded_ad'
       )
     ),
   spot_id uuid references public.spots (id) on delete set null,
@@ -122,6 +123,11 @@ as $$
     where s.created_by_user_id = target_user_id
       and sc.user_id is distinct from target_user_id
       and public.spot_is_xp_eligible(s.status)
+  ), 0)
+  + coalesce((
+    select count(*)::int * 5
+    from public.rewarded_ad_claims rac
+    where rac.user_id = target_user_id
   ), 0);
 $$;
 
