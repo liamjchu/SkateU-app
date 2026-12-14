@@ -142,6 +142,7 @@ export default function NotificationRow({
         >
           <CachedRemoteImage
             uri={notification.spotImageUrl}
+            size="thumb"
             className="h-11 w-11 rounded-xl"
             style={{ width: 44, height: 44, borderRadius: 12 }}
           />

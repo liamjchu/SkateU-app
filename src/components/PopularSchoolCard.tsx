@@ -73,6 +73,7 @@ export default function PopularSchoolCard({
             {school.spotImageUrl ? (
               <CachedRemoteImage
                 uri={school.spotImageUrl}
+                size="thumb"
                 className="h-[72px] w-[72px] rounded-xl bg-surface-soft"
                 style={{ height: 72, width: 72 }}
                 accessible={false}

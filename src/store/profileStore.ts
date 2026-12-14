@@ -16,6 +16,10 @@ import {
   readPersistedRecord,
 } from '../lib/readCache';
 import { supabase } from '../lib/supabase';
+import {
+  AVATAR_IMAGE_MAX_EDGE,
+  prepareUploadImage,
+} from '../lib/prepareUploadImage';
 import { sanitizeErrorMessage } from '../lib/userFacingError';
 import { mapProfile, type Profile } from '../types/profile';
 import type { SpotImageAsset } from '../types/spot';
@@ -380,13 +384,20 @@ export const useProfileStore = create<ProfileState>()(
     );
 
     try {
+      let prepared = asset;
+      try {
+        prepared = await prepareUploadImage(asset.uri, AVATAR_IMAGE_MAX_EDGE);
+      } catch {
+        prepared = asset;
+      }
+
       const form = new FormData();
       form.append(
         'image',
         {
-          uri: asset.uri,
-          name: asset.fileName ?? 'avatar.jpg',
-          type: asset.mimeType ?? 'image/jpeg',
+          uri: prepared.uri,
+          name: prepared.fileName ?? 'avatar.jpg',
+          type: prepared.mimeType ?? 'image/jpeg',
         } as unknown as Blob
       );
 

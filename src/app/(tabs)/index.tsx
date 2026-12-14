@@ -44,6 +44,7 @@ import {
     isHomeFeedScrolled,
 } from '../../lib/homeLogoTap';
 import { openSchoolOnMap, openSpotOnMap } from '../../lib/mapNavigation';
+import { prefetchRemoteImages } from '../../lib/prefetchRemoteImages';
 import { toMutationError, toUserFacingError } from '../../lib/userFacingError';
 import { guardedNavigate, useGuardedRouter } from '../../lib/navigationGuard';
 import {
@@ -140,6 +141,23 @@ export default function HomeScreen() {
   useEffect(() => {
     feedNearEndRef.current = false;
   }, [recentSpots.length]);
+
+  useEffect(() => {
+    if (popularFilter !== POPULAR_FILTER) {
+      return;
+    }
+    prefetchRemoteImages(
+      cachedPopularSchools.map((school) => school.spotImageUrl),
+      'card'
+    );
+  }, [popularFilter, cachedPopularSchools]);
+
+  useEffect(() => {
+    prefetchRemoteImages(
+      recentSpots.flatMap((spot) => spot.imageUris.slice(0, 1)),
+      'card'
+    );
+  }, [recentSpots]);
 
   useFocusEffect(
     useCallback(() => {

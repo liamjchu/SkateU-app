@@ -5,6 +5,7 @@ import {
     IMAGE_SANITIZE_ERROR,
     sanitizeSpotImage,
 } from '../../lib/sanitizeImage';
+import { expandSpotImageUrlsForDelete } from '../../lib/remoteImageUrl';
 import { createRandomId } from '../../lib/webCrypto';
 import type { ImageOrderEntry } from '../../lib/spotMedia';
 import {
@@ -808,46 +809,71 @@ export function resolveImageOrder(
   return { ok: true, value: true };
 }
 
+async function uploadSpotStorageObject(
+  config: SupabaseConfig,
+  objectKey: string,
+  file: SpotImageFile
+): Promise<void> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+
+  try {
+    const body = await file.arrayBuffer();
+    const response = await fetch(
+      `${config.url}/storage/v1/object/spot-images/${objectKey}`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: config.apiKey,
+          Authorization: `Bearer ${config.apiKey}`,
+          'Content-Type': file.type,
+        },
+        body,
+        signal: controller.signal,
+      }
+    );
+
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(`Image upload failed: ${message}`);
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /**
  * Uploads each file in selection order to the spot-images bucket using the
- * service-role key, guarded by a per-upload 30s timeout. Returns the public
- * URLs in the same order. Throws on any failure/timeout so no record is
- * inserted.
+ * service-role key, guarded by a per-upload 30s timeout. Optional matching
+ * thumbs are stored as `{id}.thumb.jpg` beside each full object. Returns the
+ * public full-size URLs in the same order. Throws on any failure/timeout so no
+ * record is inserted.
  */
 export async function uploadImages(
   config: SupabaseConfig,
   schoolId: string,
-  files: SpotImageFile[]
+  files: SpotImageFile[],
+  thumbs: SpotImageFile[] = []
 ): Promise<string[]> {
+  if (thumbs.length > 0 && thumbs.length !== files.length) {
+    throw new Error('Thumb count must match image count.');
+  }
+
   return Promise.all(
-    files.map(async (file) => {
+    files.map(async (file, index) => {
       const extension = IMAGE_EXTENSIONS[file.type] ?? 'bin';
-      const objectKey = `${schoolId}/${createRandomId()}.${extension}`;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+      const id = createRandomId();
+      // `@1600` marks that a matching `@480` companion may exist for list UI.
+      const objectKey = `${schoolId}/${id}@1600.${extension}`;
+      await uploadSpotStorageObject(config, objectKey, file);
 
-      try {
-        const body = await file.arrayBuffer();
-        const response = await fetch(
-          `${config.url}/storage/v1/object/spot-images/${objectKey}`,
-          {
-            method: 'POST',
-            headers: {
-              apikey: config.apiKey,
-              Authorization: `Bearer ${config.apiKey}`,
-              'Content-Type': file.type,
-            },
-            body,
-            signal: controller.signal,
-          }
+      const thumb = thumbs[index];
+      if (thumb) {
+        await uploadSpotStorageObject(
+          config,
+          `${schoolId}/${id}@480.jpg`,
+          thumb
         );
-
-        if (!response.ok) {
-          const message = await response.text();
-          throw new Error(`Image upload failed: ${message}`);
-        }
-      } finally {
-        clearTimeout(timeout);
       }
 
       return `${config.url}/storage/v1/object/public/spot-images/${objectKey}`;
@@ -1013,7 +1039,7 @@ async function deleteStorageObjects(
   config: SupabaseConfig,
   imageUrls: string[]
 ): Promise<void> {
-  const prefixes = imageUrls
+  const prefixes = expandSpotImageUrlsForDelete(imageUrls)
     .map(storageObjectKeyFromUrl)
     .filter((key): key is string => key !== null);
 
@@ -1034,6 +1060,31 @@ async function deleteStorageObjects(
   if (!response.ok) {
     throw new Error(await response.text());
   }
+}
+
+async function readAndSanitizeImageParts(
+  form: FormData,
+  field: string
+): Promise<ValidationResult<SpotImageFile[]>> {
+  const files = form.getAll(field).filter(isFilePart);
+  if (files.length > MAX_IMAGES) {
+    return {
+      ok: false,
+      message: `A spot can have at most ${MAX_IMAGES} images.`,
+    };
+  }
+
+  for (const file of files) {
+    const imageValidation = validateImageFile({
+      type: file.type,
+      size: file.size,
+    });
+    if (!imageValidation.ok) {
+      return { ok: false, message: imageValidation.message };
+    }
+  }
+
+  return sanitizeUploadedImages(files);
 }
 
 // --- Request helpers --------------------------------------------------------
@@ -1468,23 +1519,23 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: bodyValidation.message }, { status: 400 });
   }
 
-  const files = form.getAll('image').filter(isFilePart);
-  if (files.length > MAX_IMAGES) {
-    return Response.json(
-      { error: `A spot can have at most ${MAX_IMAGES} images.` },
-      { status: 400 }
-    );
-  }
-  for (const file of files) {
-    const imageValidation = validateImageFile({ type: file.type, size: file.size });
-    if (!imageValidation.ok) {
-      return Response.json({ error: imageValidation.message }, { status: 400 });
-    }
-  }
-
-  const sanitizedImages = await sanitizeUploadedImages(files);
+  const sanitizedImages = await readAndSanitizeImageParts(form, 'image');
   if (!sanitizedImages.ok) {
     return Response.json({ error: sanitizedImages.message }, { status: 400 });
+  }
+
+  const sanitizedThumbs = await readAndSanitizeImageParts(form, 'imageThumb');
+  if (!sanitizedThumbs.ok) {
+    return Response.json({ error: sanitizedThumbs.message }, { status: 400 });
+  }
+  if (
+    sanitizedThumbs.value.length > 0 &&
+    sanitizedThumbs.value.length !== sanitizedImages.value.length
+  ) {
+    return Response.json(
+      { error: 'Thumb count must match image count.' },
+      { status: 400 }
+    );
   }
 
   const schoolId = await resolveSchoolIdForLocation(
@@ -1499,7 +1550,8 @@ export async function POST(request: Request): Promise<Response> {
     imageUrls = await uploadImages(
       config,
       schoolId,
-      sanitizedImages.value
+      sanitizedImages.value,
+      sanitizedThumbs.value
     );
   } catch (error) {
     console.error('Uploading spot images failed:', error);
@@ -1634,23 +1686,23 @@ export async function PATCH(request: Request): Promise<Response> {
     );
   }
 
-  const files = form.getAll('image').filter(isFilePart);
-  if (files.length > MAX_IMAGES) {
-    return Response.json(
-      { error: `A spot can have at most ${MAX_IMAGES} images.` },
-      { status: 400 }
-    );
-  }
-  for (const file of files) {
-    const imageValidation = validateImageFile({ type: file.type, size: file.size });
-    if (!imageValidation.ok) {
-      return Response.json({ error: imageValidation.message }, { status: 400 });
-    }
-  }
-
-  const sanitizedImages = await sanitizeUploadedImages(files);
+  const sanitizedImages = await readAndSanitizeImageParts(form, 'image');
   if (!sanitizedImages.ok) {
     return Response.json({ error: sanitizedImages.message }, { status: 400 });
+  }
+
+  const sanitizedThumbs = await readAndSanitizeImageParts(form, 'imageThumb');
+  if (!sanitizedThumbs.ok) {
+    return Response.json({ error: sanitizedThumbs.message }, { status: 400 });
+  }
+  if (
+    sanitizedThumbs.value.length > 0 &&
+    sanitizedThumbs.value.length !== sanitizedImages.value.length
+  ) {
+    return Response.json(
+      { error: 'Thumb count must match image count.' },
+      { status: 400 }
+    );
   }
 
   const imageOrderRaw = readTextField(form, 'imageOrder');
@@ -1663,7 +1715,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const resolved = resolveImageOrder(
       parsedOrder.value,
       ownership.imageUrls,
-      files.length
+      sanitizedImages.value.length
     );
     if (!resolved.ok) {
       return Response.json({ error: resolved.message }, { status: 400 });
@@ -1676,7 +1728,12 @@ export async function PATCH(request: Request): Promise<Response> {
     try {
       const uploadedUrls =
         sanitizedImages.value.length > 0
-          ? await uploadImages(config, ownership.schoolId, sanitizedImages.value)
+          ? await uploadImages(
+              config,
+              ownership.schoolId,
+              sanitizedImages.value,
+              sanitizedThumbs.value
+            )
           : [];
       nextImageUrls = imageOrder
         ? imageOrder.map((entry) =>

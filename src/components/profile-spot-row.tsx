@@ -42,6 +42,7 @@ export default function ProfileSpotRow({
         {spot.imageUris.length > 0 ? (
           <CachedRemoteImage
             uri={spot.imageUris[0]}
+            size="thumb"
             className="h-16 w-16 rounded-xl"
             style={{ width: 64, height: 64, borderRadius: 12 }}
             accessible={false}
