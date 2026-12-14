@@ -37,6 +37,7 @@ function makeNotification(
     schoolName: null,
     spotImageUrl: null,
     ...overrides,
+    achievementKey: overrides.achievementKey ?? null,
   };
 }
 

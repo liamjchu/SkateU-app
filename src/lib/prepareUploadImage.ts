@@ -1,6 +1,6 @@
-import * as ImageManipulator from 'expo-image-manipulator';
 import { Image } from 'react-native';
 import type { SpotImageAsset } from '../types/spot';
+import { getExpoImageManipulator } from './expoImageManipulator';
 
 export const SPOT_IMAGE_MAX_EDGE = 1600;
 export const SPOT_THUMB_MAX_EDGE = 480;
@@ -16,17 +16,31 @@ function getImageSize(uri: string): Promise<{ width: number; height: number }> {
   });
 }
 
+function passthroughAsset(uri: string, fileName = 'photo.jpg'): SpotImageAsset {
+  return {
+    uri,
+    fileName,
+    mimeType: 'image/jpeg',
+  };
+}
+
 /**
  * Downscales so the longer edge is at most `maxEdge`, then re-encodes as JPEG.
  * Used before upload so list and detail views are not shipping multi‑MB phone
- * originals.
+ * originals. Falls back to the original URI when ImageManipulator is unavailable
+ * (e.g. stale native build).
  */
 export async function prepareUploadImage(
   uri: string,
   maxEdge: number,
   compress = 0.72
 ): Promise<SpotImageAsset> {
-  const actions: ImageManipulator.Action[] = [];
+  const ImageManipulator = getExpoImageManipulator();
+  if (!ImageManipulator) {
+    return passthroughAsset(uri);
+  }
+
+  const actions: import('expo-image-manipulator').Action[] = [];
 
   try {
     const { width, height } = await getImageSize(uri);

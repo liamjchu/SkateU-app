@@ -38,20 +38,77 @@ describe('preferenceAllowsPush', () => {
     ).toBe(false);
   });
 
-  it('honors category switches', () => {
+  it('allows high-signal social and spot types when prefs are on', () => {
     expect(
-      preferenceAllowsPush('spot_like', DEFAULT_NOTIFICATION_PREFERENCES)
+      preferenceAllowsPush('spot_comment', DEFAULT_NOTIFICATION_PREFERENCES)
     ).toBe(true);
     expect(
-      preferenceAllowsPush('saved_school_spot', {
+      preferenceAllowsPush('comment_reply', DEFAULT_NOTIFICATION_PREFERENCES)
+    ).toBe(true);
+    expect(
+      preferenceAllowsPush('follow', DEFAULT_NOTIFICATION_PREFERENCES)
+    ).toBe(true);
+    expect(
+      preferenceAllowsPush('spot_approved', DEFAULT_NOTIFICATION_PREFERENCES)
+    ).toBe(true);
+    expect(
+      preferenceAllowsPush('spot_removed', DEFAULT_NOTIFICATION_PREFERENCES)
+    ).toBe(true);
+  });
+
+  it('never pushes spammy or low-signal types', () => {
+    expect(
+      preferenceAllowsPush('spot_like', DEFAULT_NOTIFICATION_PREFERENCES)
+    ).toBe(false);
+    expect(
+      preferenceAllowsPush(
+        'liked_spot_comment',
+        DEFAULT_NOTIFICATION_PREFERENCES
+      )
+    ).toBe(false);
+    expect(
+      preferenceAllowsPush(
+        'saved_school_spot',
+        DEFAULT_NOTIFICATION_PREFERENCES
+      )
+    ).toBe(false);
+    expect(
+      preferenceAllowsPush('spot_uploaded', DEFAULT_NOTIFICATION_PREFERENCES)
+    ).toBe(false);
+    expect(
+      preferenceAllowsPush(
+        'spot_under_review',
+        DEFAULT_NOTIFICATION_PREFERENCES
+      )
+    ).toBe(false);
+  });
+
+  it('honors category switches for remaining push types', () => {
+    expect(
+      preferenceAllowsPush('follow', {
         ...DEFAULT_NOTIFICATION_PREFERENCES,
-        notifyCampus: false,
+        notifySocial: false,
       })
     ).toBe(false);
     expect(
       preferenceAllowsPush('spot_removed', {
         ...DEFAULT_NOTIFICATION_PREFERENCES,
         notifySpotUpdates: false,
+      })
+    ).toBe(false);
+  });
+
+  it('allows achievement unlocks when the master switch is on', () => {
+    expect(
+      preferenceAllowsPush(
+        'achievement_unlocked',
+        DEFAULT_NOTIFICATION_PREFERENCES
+      )
+    ).toBe(true);
+    expect(
+      preferenceAllowsPush('achievement_unlocked', {
+        ...DEFAULT_NOTIFICATION_PREFERENCES,
+        pushEnabled: false,
       })
     ).toBe(false);
   });

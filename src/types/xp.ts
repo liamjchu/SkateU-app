@@ -16,6 +16,7 @@ export const XP_EVENT_REASONS = [
   'comment_received',
   'comment_removed',
   'rewarded_ad',
+  'achievement_unlocked',
 ] as const;
 
 export type XpEventReason = (typeof XP_EVENT_REASONS)[number];

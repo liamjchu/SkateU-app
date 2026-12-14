@@ -16,6 +16,8 @@ type SupabaseConfig = { url: string; apiKey: string };
 
 const NOTIFICATION_LIMIT = 50;
 const NOTIFICATION_ROW_COLUMNS =
+  'id,type,actor_id,spot_id,comment_id,achievement_key,read_at,created_at';
+const NOTIFICATION_ROW_COLUMNS_WITHOUT_ACHIEVEMENT =
   'id,type,actor_id,spot_id,comment_id,read_at,created_at';
 const SUPABASE_TIMEOUT_MS = 8_000;
 
@@ -146,6 +148,7 @@ export type DatabaseNotification = {
   actor_id: string | null;
   spot_id: string | null;
   comment_id?: string | null;
+  achievement_key?: string | null;
   read_at: string | null;
   created_at: string;
   actor: DatabaseActor | DatabaseActor[] | null;
@@ -170,6 +173,10 @@ export function mapNotification(row: DatabaseNotification): UserNotification | n
     typeof actor?.xp_total === 'number' && Number.isFinite(actor.xp_total)
       ? actor.xp_total
       : null;
+  const achievementKey =
+    typeof row.achievement_key === 'string' && row.achievement_key.length > 0
+      ? row.achievement_key
+      : null;
 
   return {
     id: row.id,
@@ -182,6 +189,7 @@ export function mapNotification(row: DatabaseNotification): UserNotification | n
         typeof spot?.school_name === 'string' && spot.school_name.length > 0
           ? spot.school_name
           : null,
+      achievementKey,
     }),
     createdAt: typeof row.created_at === 'string' ? row.created_at : '',
     readAt: typeof row.read_at === 'string' ? row.read_at : null,
@@ -196,6 +204,7 @@ export function mapNotification(row: DatabaseNotification): UserNotification | n
         ? spot.school_name
         : null,
     spotImageUrl: firstImageUrl(spot?.image_urls),
+    achievementKey,
   };
 }
 
@@ -240,24 +249,49 @@ type NotificationRow = {
   actor_id: string | null;
   spot_id: string | null;
   comment_id?: string | null;
+  achievement_key?: string | null;
   read_at: string | null;
   created_at: string;
 };
+
+function isMissingAchievementKeyColumn(status: number, body: string): boolean {
+  return (
+    status === 400 &&
+    (body.includes("'achievement_key'") ||
+      body.includes('achievement_key column') ||
+      body.includes('achievement_key does not exist'))
+  );
+}
 
 async function fetchNotificationRows(
   config: SupabaseConfig,
   userId: string
 ): Promise<NotificationRow[]> {
-  const query = new URL(`${config.url}/rest/v1/user_notifications`);
-  query.searchParams.set('recipient_id', `eq.${userId}`);
-  query.searchParams.set('hidden_at', 'is.null');
-  query.searchParams.set('select', NOTIFICATION_ROW_COLUMNS);
-  query.searchParams.set('order', 'created_at.desc,id.desc');
-  query.searchParams.set('limit', String(NOTIFICATION_LIMIT));
+  const load = async (select: string) => {
+    const query = new URL(`${config.url}/rest/v1/user_notifications`);
+    query.searchParams.set('recipient_id', `eq.${userId}`);
+    query.searchParams.set('hidden_at', 'is.null');
+    query.searchParams.set('select', select);
+    query.searchParams.set('order', 'created_at.desc,id.desc');
+    query.searchParams.set('limit', String(NOTIFICATION_LIMIT));
 
-  const response = await supabaseFetch(query.toString(), {
-    headers: supabaseHeaders(config),
-  });
+    return supabaseFetch(query.toString(), {
+      headers: supabaseHeaders(config),
+    });
+  };
+
+  let response = await load(NOTIFICATION_ROW_COLUMNS);
+  if (!response.ok) {
+    const body = await response.text();
+    if (isMissingAchievementKeyColumn(response.status, body)) {
+      response = await load(NOTIFICATION_ROW_COLUMNS_WITHOUT_ACHIEVEMENT);
+    } else if (isMissingNotificationsTable(response.status, body)) {
+      return [];
+    } else {
+      throw new Error(body);
+    }
+  }
+
   if (!response.ok) {
     const body = await response.text();
     if (isMissingNotificationsTable(response.status, body)) {

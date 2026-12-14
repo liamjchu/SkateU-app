@@ -1,3 +1,4 @@
+import { getAchievementByKey } from '../constants/achievements';
 import {
   NOTIFICATION_TYPES,
   type NotificationType,
@@ -32,6 +33,9 @@ function actorLabel(
   type: NotificationType,
   username: string | null | undefined
 ): string {
+  if (type === 'achievement_unlocked') {
+    return 'Badge unlocked';
+  }
   if (
     type === 'spot_approved' ||
     type === 'spot_uploaded' ||
@@ -44,11 +48,19 @@ function actorLabel(
   return name && name.length > 0 ? name : FALLBACK_ACTOR;
 }
 
+function achievementTitle(achievementKey: string | null | undefined): string {
+  if (!achievementKey) {
+    return 'New achievement';
+  }
+  return getAchievementByKey(achievementKey)?.title ?? 'New achievement';
+}
+
 export function notificationCopy(input: {
   type: NotificationType;
   actorUsername: string | null;
   spotName: string | null;
   schoolName?: string | null;
+  achievementKey?: string | null;
 }): { actor: string; rest: string } {
   const actor = actorLabel(input.type, input.actorUsername);
   const spot = quotedSpotName(input.spotName);
@@ -89,7 +101,15 @@ export function notificationCopy(input: {
         rest: `${spot ? `${spot.trim()} ` : ''}is under review`.trim(),
       };
     case 'spot_removed':
-      return { actor, rest: `${spot ? `${spot.trim()} ` : ''}was removed`.trim() };
+      return {
+        actor,
+        rest: `${spot ? `${spot.trim()} ` : ''}was denied during review`.trim(),
+      };
+    case 'achievement_unlocked':
+      return {
+        actor,
+        rest: achievementTitle(input.achievementKey),
+      };
   }
 }
 
@@ -98,12 +118,16 @@ export function formatNotificationBody(input: {
   actorUsername: string | null;
   spotName: string | null;
   schoolName?: string | null;
+  achievementKey?: string | null;
 }): string {
   const { actor, rest } = notificationCopy(input);
   return `${actor} ${rest}`;
 }
 
-export function notificationXpDelta(type: NotificationType): number | null {
+export function notificationXpDelta(
+  type: NotificationType,
+  achievementKey?: string | null
+): number | null {
   switch (type) {
     case 'spot_like':
       return XP_PER_LIKE_RECEIVED;
@@ -111,6 +135,12 @@ export function notificationXpDelta(type: NotificationType): number | null {
       return XP_PER_COMMENT_RECEIVED;
     case 'spot_approved':
       return XP_PER_APPROVED_SPOT;
+    case 'achievement_unlocked': {
+      const xp = achievementKey
+        ? getAchievementByKey(achievementKey)?.xp
+        : undefined;
+      return typeof xp === 'number' ? xp : null;
+    }
     default:
       return null;
   }
@@ -125,9 +155,10 @@ export function formatNotificationPushBody(input: {
   actorUsername: string | null;
   spotName: string | null;
   schoolName?: string | null;
+  achievementKey?: string | null;
 }): string {
   const body = formatNotificationBody(input);
-  const xp = notificationXpDelta(input.type);
+  const xp = notificationXpDelta(input.type, input.achievementKey);
   if (xp == null) {
     return body;
   }
@@ -161,6 +192,7 @@ export function formatNotificationsA11yLabel(unreadCount: number): string {
 export type NotificationRoute =
   | { kind: 'comments'; spotId: string; spotName: string }
   | { kind: 'profile'; userId: string }
+  | { kind: 'achievements' }
   | { kind: 'none' };
 
 export function notificationRoute(
@@ -169,6 +201,10 @@ export function notificationRoute(
     'type' | 'actorId' | 'spotId' | 'spotName'
   >
 ): NotificationRoute {
+  if (notification.type === 'achievement_unlocked') {
+    return { kind: 'achievements' };
+  }
+
   if (notification.type === 'follow') {
     if (!notification.actorId) {
       return { kind: 'none' };
@@ -224,5 +260,6 @@ export function mapNotificationView(value: unknown): UserNotification | null {
     spotName: readOptionalString(value.spotName),
     schoolName: readOptionalString(value.schoolName),
     spotImageUrl: readOptionalString(value.spotImageUrl),
+    achievementKey: readOptionalString(value.achievementKey),
   };
 }

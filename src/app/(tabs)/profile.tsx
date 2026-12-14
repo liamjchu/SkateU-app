@@ -19,12 +19,14 @@ import Animated, {
     withTiming
 } from 'react-native-reanimated';
 import FeedbackPressable from '../../components/FeedbackPressable';
+import ProfileAchievementsPanel from '../../components/profile-achievements-panel';
 import ProfileAvatar from '../../components/ProfileAvatar';
 import ProfileIdentityCard from '../../components/profile-identity-card';
 import ProfileSpotRow from '../../components/profile-spot-row';
 import ProfileXpPanel from '../../components/profile-xp-panel';
 import StaleCacheBanner from '../../components/StaleCacheBanner';
 import SocialLinks from '../../components/social-links';
+import { ACHIEVEMENT_COUNT } from '../../constants/achievements';
 import { colors } from '../../constants/colors';
 import { displayableAvatarUrl } from '../../lib/avatarUrl';
 import { triggerHaptic } from '../../lib/haptics';
@@ -44,6 +46,7 @@ import { openSpotOnMap } from '../../lib/mapNavigation';
 import { guardedNavigate, useGuardedRouter } from '../../lib/navigationGuard';
 import { fetchPublicProfileView } from '../../lib/publicProfile';
 import { rankFromXp } from '../../lib/xpRank';
+import { useUserAchievements } from '../../hooks/useUserAchievements';
 import { useAuthStore } from '../../store/authStore';
 import { useDraftSpotsStore } from '../../store/draftSpotsStore';
 import { useProfileStore } from '../../store/profileStore';
@@ -51,8 +54,8 @@ import { useSpotsStore } from '../../store/spotsStore';
 import type { Spot } from '../../types/spot';
 import type { SpotDraft } from '../../types/spotDraft';
 
-type ProfileSpotTab = 'created' | 'liked' | 'drafts';
-const PROFILE_TAB_COUNT = 3;
+type ProfileSpotTab = 'created' | 'liked' | 'drafts' | 'achievements';
+const PROFILE_TAB_COUNT = 4;
 type AvatarSource = 'camera' | 'gallery';
 
 function SubmittingDraftRow({
@@ -176,7 +179,14 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 }
 
 function tabFromParam(value: string | string[] | undefined): ProfileSpotTab {
-  return firstParam(value) === 'drafts' ? 'drafts' : 'created';
+  const tab = firstParam(value);
+  if (tab === 'drafts') {
+    return 'drafts';
+  }
+  if (tab === 'achievements') {
+    return 'achievements';
+  }
+  return 'created';
 }
 
 export default function ProfileScreen() {
@@ -233,7 +243,22 @@ export default function ProfileScreen() {
   const spotToggleWidth = useSharedValue(0);
   const showingLikedSpots = spotTab === 'liked';
   const showingDrafts = spotTab === 'drafts';
-  const tabIndex = showingDrafts ? 2 : showingLikedSpots ? 1 : 0;
+  const showingAchievements = spotTab === 'achievements';
+  const {
+    unlocked: unlockedAchievements,
+    progress: achievementProgress,
+    unlockedCount: achievementUnlockedCount,
+    loading: achievementsLoading,
+    error: achievementsError,
+    refresh: refreshAchievements,
+  } = useUserAchievements({ enabled: Boolean(user?.id) });
+  const tabIndex = showingAchievements
+    ? 3
+    : showingDrafts
+      ? 2
+      : showingLikedSpots
+        ? 1
+        : 0;
   const spotToggleIndicatorStyle = useAnimatedStyle(() => {
     const optionWidth = Math.max(spotToggleWidth.value - 8, 0) / PROFILE_TAB_COUNT;
 
@@ -252,8 +277,8 @@ export default function ProfileScreen() {
 
   useEffect(() => {
     const nextTab = tabFromParam(searchParams.tab);
-    if (nextTab === 'drafts') {
-      setSpotTab('drafts');
+    if (nextTab === 'drafts' || nextTab === 'achievements') {
+      setSpotTab(nextTab);
     }
   }, [searchParams.tab]);
 
@@ -272,6 +297,7 @@ export default function ProfileScreen() {
         if (accessToken) {
           void fetchProfile(userId, accessToken);
         }
+        void refreshAchievements();
         void fetchPublicProfileView(userId, accessToken).then((view) => {
           setFollowerCount(view.followerCount);
           setFollowingCount(view.followingCount);
@@ -279,7 +305,15 @@ export default function ProfileScreen() {
           // Keep last known counts if the network call fails.
         });
       }
-    }, [fetchLikedSpots, fetchMySpots, fetchProfile, recoverStaleSubmittingDrafts, session?.access_token, user?.id])
+    }, [
+      fetchLikedSpots,
+      fetchMySpots,
+      fetchProfile,
+      recoverStaleSubmittingDrafts,
+      refreshAchievements,
+      session?.access_token,
+      user?.id,
+    ])
   );
 
   const displayedSpots = showingLikedSpots ? likedSpots : mySpots;
@@ -720,9 +754,32 @@ export default function ProfileScreen() {
                 : ''}
             </Text>
           </FeedbackPressable>
+          <FeedbackPressable
+            onPress={() => handleSpotTab('achievements')}
+            className="z-10 min-h-12 flex-1 items-center justify-center rounded-xl py-3"
+            accessibilityRole="tab"
+            accessibilityLabel={`Badges, ${achievementUnlockedCount} of ${ACHIEVEMENT_COUNT} unlocked`}
+            accessibilityState={{ selected: showingAchievements }}
+          >
+            <Text
+              className={`font-outfit-bold text-xs ${
+                showingAchievements ? 'text-brand' : 'text-muted'
+              }`}
+              numberOfLines={2}
+            >
+              Badges ({achievementUnlockedCount}/{ACHIEVEMENT_COUNT})
+            </Text>
+          </FeedbackPressable>
         </View>
 
-        {showingDrafts ? (
+        {showingAchievements ? (
+          <ProfileAchievementsPanel
+            unlocked={unlockedAchievements}
+            progress={achievementProgress}
+            loading={achievementsLoading}
+            error={achievementsError}
+          />
+        ) : showingDrafts ? (
           !hasHydratedDrafts ? (
             <View
               accessible
@@ -836,7 +893,7 @@ export default function ProfileScreen() {
           </View>
         ) : null}
 
-        {!showingDrafts ? (
+        {!showingDrafts && !showingAchievements ? (
         displayedLoading &&
         displayedSpots.length === 0 &&
         (showingLikedSpots || submittingDrafts.length === 0) ? (

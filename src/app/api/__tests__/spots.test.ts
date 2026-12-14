@@ -284,6 +284,7 @@ describe('buildInsertRecord', () => {
           description: fc.string({ minLength: 1, maxLength: DESCRIPTION_MAX }),
           latitude: fc.double({ min: -90, max: 90, noNaN: true }),
           longitude: fc.double({ min: -180, max: 180, noNaN: true }),
+          state: fc.constant(null),
         }),
         fc.string({ minLength: 1 }),
         fc.string({ minLength: 1 }),

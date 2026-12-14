@@ -69,6 +69,7 @@ describe('mapNotification', () => {
       spotName: 'Library Ledge',
       schoolName: null,
       spotImageUrl: 'https://img.test/ledge.jpg',
+      achievementKey: null,
     });
   });
 
@@ -108,6 +109,37 @@ describe('mapNotification', () => {
         spot: null,
       })
     ).toBeNull();
+  });
+
+  it('maps achievement unlocks with badge XP', () => {
+    expect(
+      mapNotification({
+        id: 'event-badge',
+        type: 'achievement_unlocked',
+        actor_id: null,
+        spot_id: null,
+        comment_id: null,
+        achievement_key: 'first_drop_in',
+        read_at: null,
+        created_at: '2026-12-14T00:00:00.000Z',
+        actor: null,
+        spot: null,
+      })
+    ).toEqual({
+      id: 'event-badge',
+      type: 'achievement_unlocked',
+      body: 'Badge unlocked First Drop-In · +25 XP',
+      createdAt: '2026-12-14T00:00:00.000Z',
+      readAt: null,
+      actorId: null,
+      actorUsername: null,
+      actorAvatarUrl: null,
+      spotId: null,
+      spotName: null,
+      schoolName: null,
+      spotImageUrl: null,
+      achievementKey: 'first_drop_in',
+    });
   });
 });
 
@@ -176,6 +208,7 @@ describe('GET /api/notifications', () => {
           spotName: null,
           schoolName: null,
           spotImageUrl: null,
+          achievementKey: null,
         },
       ],
     });

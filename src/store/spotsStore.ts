@@ -771,6 +771,9 @@ export const useSpotsStore = create<SpotsState>()(
     form.append('description', input.description);
     form.append('latitude', String(input.latitude));
     form.append('longitude', String(input.longitude));
+    if (input.state) {
+      form.append('state', input.state);
+    }
 
     for (const image of input.images) {
       const prepared = await prepareSpotUploadImages(image.uri);
