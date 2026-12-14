@@ -29,9 +29,10 @@ describe("Home", () => {
     expect(container.textContent).toContain("Get SkateU on your phone");
     expect(container.textContent).toContain("Android beta");
     expect(
-      container.querySelector('a[href="https://testflight.apple.com/join/GPHRqSmN"]')
-        ?.textContent
-    ).toContain("Get the iOS beta");
+      container.querySelector(
+        'a[href="https://apps.apple.com/us/app/skateu/id6801704965"]'
+      )?.textContent
+    ).toContain("Download on the App Store");
     expect(
       container.querySelector('form[aria-label="Request Android beta access"]')
     ).not.toBeNull();

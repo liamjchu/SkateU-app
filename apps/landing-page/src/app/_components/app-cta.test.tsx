@@ -15,20 +15,22 @@ afterEach(() => {
 });
 
 describe("AppCta", () => {
-  it("links to the iOS beta", () => {
+  it("links to the App Store", () => {
     const container = render(<AppCta />);
-    const link = container.querySelector('a[href="https://testflight.apple.com/join/GPHRqSmN"]');
+    const link = container.querySelector(
+      'a[href="https://apps.apple.com/us/app/skateu/id6801704965"]'
+    );
 
     expect(container.textContent).toContain("Get SkateU on your phone");
-    expect(link?.textContent).toContain("Get the iOS beta");
+    expect(link?.textContent).toContain("Download on the App Store");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(container.querySelector('form[aria-label="Request Android beta access"]')).not.toBeNull();
   });
 
-  it("explains when the TestFlight link is missing", () => {
-    vi.stubEnv("NEXT_PUBLIC_TESTFLIGHT_URL", "https://example.test/not-testflight");
+  it("explains when the App Store link is missing", () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_STORE_URL", "https://example.test/not-app-store");
     const container = render(<AppCta />);
 
-    expect(container.textContent).toContain("The TestFlight link is not on this site yet");
+    expect(container.textContent).toContain("The App Store link is not on this site yet");
   });
 });
