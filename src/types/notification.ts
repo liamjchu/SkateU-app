@@ -11,6 +11,7 @@ export const NOTIFICATION_TYPES = [
   'spot_uploaded',
   'spot_under_review',
   'spot_removed',
+  'achievement_unlocked',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -29,4 +30,5 @@ export type UserNotification = {
   spotName: string | null;
   schoolName: string | null;
   spotImageUrl: string | null;
+  achievementKey: string | null;
 };

@@ -104,6 +104,7 @@ export default function HomeRailCard({
           {imageUrl ? (
             <CachedRemoteImage
               uri={imageUrl}
+              size="card"
               className="h-32 w-full bg-surface-soft"
               style={{ height: RAIL_MEDIA_HEIGHT, width: '100%' }}
               accessible={false}

@@ -1,8 +1,8 @@
-import { testFlightJoinUrl } from "../../constants/site";
+import { appStoreUrl } from "../../constants/site";
 import { WaitlistForm } from "./waitlist-form";
 
 export function AppCta() {
-  const testFlightUrl = testFlightJoinUrl();
+  const storeUrl = appStoreUrl();
 
   return (
     <section aria-labelledby="app-cta-title" className="mt-8 w-full text-left">
@@ -13,20 +13,20 @@ export function AppCta() {
         Get SkateU on your phone
       </h2>
       <p className="mt-2 text-sm leading-6 text-muted">
-        Search a campus here. The iOS beta is where you add spots, photos, and likes.
+        Search a campus here. The iOS app is where you add spots, photos, and likes.
       </p>
-      {testFlightUrl ? (
+      {storeUrl ? (
         <a
-          href={testFlightUrl}
+          href={storeUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-accent px-5 text-sm font-bold text-brand"
         >
-          Get the iOS beta
+          Download on the App Store
         </a>
       ) : (
         <p className="mt-4 text-sm font-medium text-muted">
-          The TestFlight link is not on this site yet. Check back shortly.
+          The App Store link is not on this site yet. Check back shortly.
         </p>
       )}
       <div className="mt-5">

@@ -41,6 +41,10 @@ function openFromPushData(
     router.push({ pathname: '/user/[userId]', params: { userId: route.userId } });
     return;
   }
+  if (route.kind === 'achievements') {
+    router.push('/profile?tab=achievements');
+    return;
+  }
   router.push('/notifications');
 }
 

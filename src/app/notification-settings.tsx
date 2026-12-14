@@ -247,8 +247,8 @@ export default function NotificationSettingsScreen() {
         </Text>
         <View className="overflow-hidden rounded-2xl bg-field">
           <SettingsSwitchRow
-            icon="heart"
-            label="Likes, comments, and follows"
+            icon="message-circle"
+            label="Comments and follows"
             value={preferences.notifySocial}
             disabled={categoriesDisabled}
             onValueChange={(value) => {
@@ -257,20 +257,9 @@ export default function NotificationSettingsScreen() {
           />
           <View className="ml-16 h-px bg-border-soft" />
           <SettingsSwitchRow
-            icon="map-pin"
-            label="Saved schools and liked spots"
-            description="New spots at campuses you save, and comments on spots you liked"
-            value={preferences.notifyCampus}
-            disabled={categoriesDisabled}
-            onValueChange={(value) => {
-              void savePref({ notifyCampus: value });
-            }}
-          />
-          <View className="ml-16 h-px bg-border-soft" />
-          <SettingsSwitchRow
             icon="flag"
             label="Your spots"
-            description="When a spot you added is uploaded, approved, under review, or removed"
+            description="When a spot you added is approved or denied"
             value={preferences.notifySpotUpdates}
             disabled={categoriesDisabled}
             onValueChange={(value) => {

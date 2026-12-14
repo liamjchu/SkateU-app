@@ -76,7 +76,7 @@ The app stores some information on your device, including:
 
 If you request Android beta access on skateu.app, you must be at least 13 years old. We collect your email address so we can confirm it and add you as a tester in Google Play’s closed test. That list is separate from a SkateU app account. We do not store your 13+ confirmation with the beta request record.
 
-iOS testers install through Apple TestFlight. We do not collect an email on the website for iOS. Apple collects information under Apple’s privacy policy.
+iOS users download SkateU from the Apple App Store. We do not collect an email on the website for iOS. Apple collects information under Apple’s privacy policy.
 
 The website may briefly use your IP address to limit signup abuse. We do not store that IP address as part of your beta request record.
 
@@ -153,7 +153,7 @@ We share information in these limited ways:
 - **Service providers.** We use companies that help us run SkateU. They receive information needed to provide their service:
   - Supabase, for accounts, database storage, and photo storage
   - Google, if you sign in with Google or if we add your confirmed website email to a Google Play closed test
-  - Apple, if you sign in with Apple or install the iOS beta through TestFlight
+  - Apple, if you sign in with Apple or download SkateU from the App Store
   - OpenAI, for automated moderation of the content listed above
   - Resend, to send certain emails, including Android beta confirmation and operator notices when a spot needs review
   - Sentry, for crash reports when that SDK is configured for the app build

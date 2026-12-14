@@ -11,6 +11,7 @@ import {
   readPersistedRecord,
   SPOTS_CACHE_KEY,
 } from '../lib/readCache';
+import { prepareSpotUploadImages } from '../lib/prepareUploadImage';
 import { buildImageOrder } from '../lib/spotMedia';
 import {
   isSpotSubmissionCancelledError,
@@ -770,12 +771,21 @@ export const useSpotsStore = create<SpotsState>()(
     form.append('description', input.description);
     form.append('latitude', String(input.latitude));
     form.append('longitude', String(input.longitude));
+    if (input.state) {
+      form.append('state', input.state);
+    }
 
     for (const image of input.images) {
+      const prepared = await prepareSpotUploadImages(image.uri);
       appendFilePart(form, 'image', {
-        uri: image.uri,
-        name: image.fileName ?? 'spot.jpg',
-        type: image.mimeType ?? 'image/jpeg',
+        uri: prepared.full.uri,
+        name: prepared.full.fileName ?? 'spot.jpg',
+        type: prepared.full.mimeType ?? 'image/jpeg',
+      });
+      appendFilePart(form, 'imageThumb', {
+        uri: prepared.thumb.uri,
+        name: prepared.thumb.fileName ?? 'spot.thumb.jpg',
+        type: prepared.thumb.mimeType ?? 'image/jpeg',
       });
     }
 
@@ -967,10 +977,16 @@ export const useSpotsStore = create<SpotsState>()(
       const { imageOrder, newAssets } = buildImageOrder(input.media);
       form.append('imageOrder', JSON.stringify(imageOrder));
       for (const image of newAssets) {
+        const prepared = await prepareSpotUploadImages(image.uri);
         appendFilePart(form, 'image', {
-          uri: image.uri,
-          name: image.fileName ?? 'spot.jpg',
-          type: image.mimeType ?? 'image/jpeg',
+          uri: prepared.full.uri,
+          name: prepared.full.fileName ?? 'spot.jpg',
+          type: prepared.full.mimeType ?? 'image/jpeg',
+        });
+        appendFilePart(form, 'imageThumb', {
+          uri: prepared.thumb.uri,
+          name: prepared.thumb.fileName ?? 'spot.thumb.jpg',
+          type: prepared.thumb.mimeType ?? 'image/jpeg',
         });
       }
     }

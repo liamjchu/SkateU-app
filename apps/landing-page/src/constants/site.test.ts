@@ -1,35 +1,36 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_TESTFLIGHT_JOIN_URL,
+  DEFAULT_APP_STORE_URL,
   SITE_DESCRIPTION,
   SITE_TITLE,
-  testFlightJoinUrl,
+  appStoreUrl,
 } from "./site";
 
 describe("site copy", () => {
   it("uses the landing-page title", () => {
     expect(SITE_TITLE).toBe("SkateU — Every school is a skatepark.");
     expect(SITE_DESCRIPTION).toContain("campus");
-    expect(SITE_DESCRIPTION).toContain("beta");
+    expect(SITE_DESCRIPTION).toContain("App Store");
     expect(SITE_TITLE).not.toContain("Land tricks");
   });
 });
 
-describe("testFlightJoinUrl", () => {
-  it("accepts a public TestFlight join URL", () => {
-    expect(testFlightJoinUrl("https://testflight.apple.com/join/AbC123")).toBe(
-      "https://testflight.apple.com/join/AbC123"
-    );
+describe("appStoreUrl", () => {
+  it("accepts a public App Store URL", () => {
+    expect(
+      appStoreUrl("https://apps.apple.com/us/app/skateu/id6801704965")
+    ).toBe("https://apps.apple.com/us/app/skateu/id6801704965");
   });
 
-  it("uses the public SkateU join URL when none is provided", () => {
-    expect(testFlightJoinUrl(undefined)).toBe(DEFAULT_TESTFLIGHT_JOIN_URL);
-    expect(testFlightJoinUrl("")).toBe(DEFAULT_TESTFLIGHT_JOIN_URL);
+  it("uses the public SkateU App Store URL when none is provided", () => {
+    expect(appStoreUrl(undefined)).toBe(DEFAULT_APP_STORE_URL);
+    expect(appStoreUrl("")).toBe(DEFAULT_APP_STORE_URL);
   });
 
-  it("rejects non-TestFlight URLs", () => {
-    expect(testFlightJoinUrl("https://example.test/join/AbC123")).toBeNull();
-    expect(testFlightJoinUrl("http://testflight.apple.com/join/AbC123")).toBeNull();
+  it("rejects non-App Store URLs", () => {
+    expect(appStoreUrl("https://example.test/app/skateu")).toBeNull();
+    expect(appStoreUrl("http://apps.apple.com/us/app/skateu/id6801704965")).toBeNull();
+    expect(appStoreUrl("https://apps.apple.com/us/developer/liam")).toBeNull();
   });
 });

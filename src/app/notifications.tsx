@@ -104,6 +104,12 @@ export default function NotificationsScreen() {
     }
     if (route.kind === 'profile') {
       openUserProfile(router, route.userId, currentUserId);
+      return;
+    }
+    if (route.kind === 'achievements') {
+      guardedNavigate('profile-achievements', () => {
+        router.push('/profile?tab=achievements');
+      });
     }
   };
 

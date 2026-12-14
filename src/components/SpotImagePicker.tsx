@@ -11,6 +11,10 @@ import {
 } from 'react-native';
 import { useIsTabletLayout } from '../hooks/useIsTabletLayout';
 import { SPOT_IMAGE_MAX } from '../lib/addSpotForm';
+import {
+  prepareUploadImage,
+  SPOT_IMAGE_MAX_EDGE,
+} from '../lib/prepareUploadImage';
 import { spotMediaUri } from '../lib/spotMedia';
 import { colors } from '../constants/colors';
 import type { SpotImageAsset, SpotMediaItem } from '../types/spot';
@@ -141,7 +145,16 @@ export default function SpotImagePicker({
           break;
         }
         const asset = assetFromPicker(picked);
-        if (asset) {
+        if (!asset) {
+          continue;
+        }
+        try {
+          const prepared = await prepareUploadImage(
+            asset.uri,
+            SPOT_IMAGE_MAX_EDGE
+          );
+          nextItems.push({ kind: 'new', asset: prepared });
+        } catch {
           nextItems.push({ kind: 'new', asset });
         }
       }

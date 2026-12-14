@@ -202,6 +202,8 @@ export function formatXpEventLine(input: {
       return `${signed} · Comment removed${spot ? ` on${spot}` : ''}`;
     case 'rewarded_ad':
       return `${signed} · Watched ad`;
+    case 'achievement_unlocked':
+      return `${signed} · Achievement unlocked`;
   }
 }
 

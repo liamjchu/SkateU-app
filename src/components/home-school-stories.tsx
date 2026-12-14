@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import { colors } from '../constants/colors';
+import { prefetchRemoteImages } from '../lib/prefetchRemoteImages';
 import type { School } from '../types/school';
 import FeedbackPressable from './FeedbackPressable';
 import HomeRailCard, { HomeRailScroller } from './home-rail-card';
@@ -19,6 +21,13 @@ export default function HomeSchoolStories({
   onToggleSave,
   showHeader = true,
 }: HomeSchoolStoriesProps) {
+  useEffect(() => {
+    prefetchRemoteImages(
+      schools.map((school) => school.spotImageUrl),
+      'card'
+    );
+  }, [schools]);
+
   if (schools.length === 0) {
     return null;
   }

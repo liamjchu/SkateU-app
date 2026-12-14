@@ -53,6 +53,8 @@ export type NewSpotInput = {
   latitude: number
   longitude: number
   images: SpotImageAsset[]
+  /** Optional normalized USPS state from reverse geocode. */
+  state?: string | null
 }
 
 export type UpdateSpotInput = {

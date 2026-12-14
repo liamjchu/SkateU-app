@@ -23,6 +23,28 @@ jest.mock('expo-image', () => {
   };
 });
 
+jest.mock('expo-image-manipulator', () => ({
+  SaveFormat: { JPEG: 'jpeg', PNG: 'png', WEBP: 'webp' },
+  manipulateAsync: jest.fn(async (uri: string) => ({
+    uri,
+    width: 100,
+    height: 100,
+  })),
+}));
+
+{
+  const { Image } = require('react-native');
+  Image.getSize = jest.fn(
+    (
+      _uri: string,
+      success: (width: number, height: number) => void,
+      _failure?: (error: unknown) => void
+    ) => {
+      success(2400, 1800);
+    }
+  );
+}
+
 jest.mock('expo-updates', () => ({
   isEnabled: false,
   updateId: null,

@@ -75,6 +75,13 @@ describe('formatNotificationBody', () => {
         spotName: 'Rail',
       })
     ).toBe('Your spot “Rail” was uploaded');
+    expect(
+      formatNotificationBody({
+        type: 'spot_removed',
+        actorUsername: null,
+        spotName: 'Rail',
+      })
+    ).toBe('Your spot “Rail” was denied during review');
   });
 });
 
@@ -147,6 +154,14 @@ describe('notificationCopy', () => {
         spotName: 'Rail',
       })
     ).toEqual({ actor: 'Your spot', rest: '“Rail” is live' });
+    expect(
+      notificationCopy({
+        type: 'achievement_unlocked',
+        actorUsername: null,
+        spotName: null,
+        achievementKey: 'first_drop_in',
+      })
+    ).toEqual({ actor: 'Badge unlocked', rest: 'First Drop-In' });
   });
 });
 
@@ -200,6 +215,14 @@ describe('notificationRoute', () => {
         spotName: 'Rail',
       })
     ).toEqual({ kind: 'comments', spotId: 'spot-1', spotName: 'Rail' });
+    expect(
+      notificationRoute({
+        type: 'achievement_unlocked',
+        actorId: null,
+        spotId: null,
+        spotName: null,
+      })
+    ).toEqual({ kind: 'achievements' });
   });
 });
 

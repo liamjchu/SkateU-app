@@ -1,4 +1,4 @@
-import { Feather } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import { Platform, Text, View } from 'react-native';
 import { Swipeable } from 'react-native-gesture-handler';
 import { colors } from '../constants/colors';
@@ -47,7 +47,11 @@ export default function NotificationRow({
   const timeLabel = formatCompactRelativeTime(notification.createdAt);
   const showWebHide = Platform.OS === 'web';
   const { actor, rest } = notificationCopy(notification);
-  const xpDelta = notificationXpDelta(notification.type);
+  const xpDelta = notificationXpDelta(
+    notification.type,
+    notification.achievementKey
+  );
+  const isAchievement = notification.type === 'achievement_unlocked';
   const canOpenActor = Boolean(notification.actorId);
   const canOpenActivity =
     notificationRoute(notification).kind !== 'none';
@@ -61,20 +65,34 @@ export default function NotificationRow({
     >
       <FeedbackPressable
         haptic="selection"
-        onPress={() => onActorPress(notification)}
-        disabled={!canOpenActor}
+        onPress={() =>
+          isAchievement ? onPress(notification) : onActorPress(notification)
+        }
+        disabled={isAchievement ? !canOpenActivity : !canOpenActor}
         className="shrink-0"
         accessibilityRole="button"
         accessibilityLabel={
-          canOpenActor ? `Open ${actor}’s profile` : undefined
+          isAchievement
+            ? 'Open badges'
+            : canOpenActor
+              ? `Open ${actor}’s profile`
+              : undefined
         }
-        accessibilityState={{ disabled: !canOpenActor }}
+        accessibilityState={{
+          disabled: isAchievement ? !canOpenActivity : !canOpenActor,
+        }}
       >
-        <ProfileAvatar
-          uri={notification.actorAvatarUrl}
-          size={44}
-          rank={notification.actorRank ?? null}
-        />
+        {isAchievement ? (
+          <View className="h-11 w-11 items-center justify-center rounded-full bg-accent">
+            <Ionicons name="trophy" size={20} color={colors.brand} />
+          </View>
+        ) : (
+          <ProfileAvatar
+            uri={notification.actorAvatarUrl}
+            size={44}
+            rank={notification.actorRank ?? null}
+          />
+        )}
       </FeedbackPressable>
       <View className="ml-3 min-w-0 flex-1">
         <View className="flex-row flex-wrap items-center">
@@ -142,6 +160,7 @@ export default function NotificationRow({
         >
           <CachedRemoteImage
             uri={notification.spotImageUrl}
+            size="thumb"
             className="h-11 w-11 rounded-xl"
             style={{ width: 44, height: 44, borderRadius: 12 }}
           />

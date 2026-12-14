@@ -115,7 +115,7 @@ export async function POST(request: Request): Promise<Response> {
     rowQuery.searchParams.set('id', `eq.${notificationId}`);
     rowQuery.searchParams.set(
       'select',
-      'id,type,actor_id,spot_id,comment_id,read_at,created_at,recipient_id,hidden_at'
+      'id,type,actor_id,spot_id,comment_id,achievement_key,read_at,created_at,recipient_id,hidden_at'
     );
     rowQuery.searchParams.set('limit', '1');
     const rows = await fetchJson<
@@ -125,6 +125,7 @@ export async function POST(request: Request): Promise<Response> {
         actor_id: string | null;
         spot_id: string | null;
         comment_id?: string | null;
+        achievement_key?: string | null;
         read_at: string | null;
         created_at: string;
         recipient_id?: string;
@@ -225,6 +226,7 @@ export async function POST(request: Request): Promise<Response> {
       actor_id: row.actor_id,
       spot_id: row.spot_id,
       comment_id: row.comment_id,
+      achievement_key: row.achievement_key,
       read_at: row.read_at,
       created_at: row.created_at,
       actor,
@@ -261,6 +263,9 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (mapped.actorId) {
       data.userId = mapped.actorId;
+    }
+    if (mapped.achievementKey) {
+      data.achievementKey = mapped.achievementKey;
     }
 
     const messages = tokens.map((token) =>

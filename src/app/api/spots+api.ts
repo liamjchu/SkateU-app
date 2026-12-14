@@ -5,6 +5,7 @@ import {
     IMAGE_SANITIZE_ERROR,
     sanitizeSpotImage,
 } from '../../lib/sanitizeImage';
+import { expandSpotImageUrlsForDelete } from '../../lib/remoteImageUrl';
 import { createRandomId } from '../../lib/webCrypto';
 import type { ImageOrderEntry } from '../../lib/spotMedia';
 import {
@@ -20,6 +21,7 @@ import {
     fetchBlockedUserIds,
 } from './blockedUsers';
 import { hasBlockEitherWay } from './followGraph';
+import { parseClientUsStateCode } from '../../lib/usStateCode';
 import { fetchNearestSchool } from './schools+api';
 
 // --- Configuration & constants (mirrors schools+api.ts) ---------------------
@@ -300,6 +302,14 @@ export async function finalizePendingSpotEdit(
         payload.longitude,
         ''
       );
+      let editState: string | null = null;
+      if (schoolId) {
+        try {
+          editState = await fetchSchoolStateCode(config, schoolId);
+        } catch (error) {
+          console.error('Resolving school state for spot edit failed:', error);
+        }
+      }
       await patchSpotFields(config, spotId, {
         name: payload.name,
         description: payload.description,
@@ -308,6 +318,7 @@ export async function finalizePendingSpotEdit(
         image_urls: payload.image_urls,
         pending_edit: null,
         ...(schoolId ? { school_id: schoolId } : {}),
+        ...(editState ? { state: editState } : {}),
       });
       const dropped = latest.imageUrls.filter(
         (url) => !payload.image_urls.includes(url)
@@ -468,6 +479,7 @@ export type DatabaseSpotInsert = {
   longitude: number;
   image_urls: string[];
   status: SpotModerationStatus;
+  state?: string | null;
 };
 
 /**
@@ -506,6 +518,8 @@ export type ValidatedPostBody = {
   description: string;
   latitude: number;
   longitude: number;
+  /** Optional normalized USPS state from client reverse geocode. */
+  state: string | null;
 };
 
 /**
@@ -560,9 +574,11 @@ export function validatePostBody(
     return { ok: false, message: 'The longitude coordinate is invalid.' };
   }
 
+  const state = parseClientUsStateCode(fields.state);
+
   return {
     ok: true,
-    value: { schoolId, name, description, latitude, longitude },
+    value: { schoolId, name, description, latitude, longitude, state },
   };
 }
 
@@ -573,8 +589,10 @@ export function validatePostBody(
 export function buildInsertRecord(
   body: ValidatedPostBody,
   verifiedUserId: string,
-  imageUrls: string[]
+  imageUrls: string[],
+  resolvedState?: string | null
 ): DatabaseSpotInsert {
+  const state = resolvedState ?? body.state ?? null;
   return {
     school_id: body.schoolId,
     created_by_user_id: verifiedUserId,
@@ -584,6 +602,7 @@ export function buildInsertRecord(
     longitude: body.longitude,
     image_urls: imageUrls,
     status: PENDING_SPOT_STATUS,
+    ...(state ? { state } : {}),
   };
 }
 
@@ -808,46 +827,71 @@ export function resolveImageOrder(
   return { ok: true, value: true };
 }
 
+async function uploadSpotStorageObject(
+  config: SupabaseConfig,
+  objectKey: string,
+  file: SpotImageFile
+): Promise<void> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+
+  try {
+    const body = await file.arrayBuffer();
+    const response = await fetch(
+      `${config.url}/storage/v1/object/spot-images/${objectKey}`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: config.apiKey,
+          Authorization: `Bearer ${config.apiKey}`,
+          'Content-Type': file.type,
+        },
+        body,
+        signal: controller.signal,
+      }
+    );
+
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(`Image upload failed: ${message}`);
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /**
  * Uploads each file in selection order to the spot-images bucket using the
- * service-role key, guarded by a per-upload 30s timeout. Returns the public
- * URLs in the same order. Throws on any failure/timeout so no record is
- * inserted.
+ * service-role key, guarded by a per-upload 30s timeout. Optional matching
+ * thumbs are stored as `{id}.thumb.jpg` beside each full object. Returns the
+ * public full-size URLs in the same order. Throws on any failure/timeout so no
+ * record is inserted.
  */
 export async function uploadImages(
   config: SupabaseConfig,
   schoolId: string,
-  files: SpotImageFile[]
+  files: SpotImageFile[],
+  thumbs: SpotImageFile[] = []
 ): Promise<string[]> {
+  if (thumbs.length > 0 && thumbs.length !== files.length) {
+    throw new Error('Thumb count must match image count.');
+  }
+
   return Promise.all(
-    files.map(async (file) => {
+    files.map(async (file, index) => {
       const extension = IMAGE_EXTENSIONS[file.type] ?? 'bin';
-      const objectKey = `${schoolId}/${createRandomId()}.${extension}`;
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+      const id = createRandomId();
+      // `@1600` marks that a matching `@480` companion may exist for list UI.
+      const objectKey = `${schoolId}/${id}@1600.${extension}`;
+      await uploadSpotStorageObject(config, objectKey, file);
 
-      try {
-        const body = await file.arrayBuffer();
-        const response = await fetch(
-          `${config.url}/storage/v1/object/spot-images/${objectKey}`,
-          {
-            method: 'POST',
-            headers: {
-              apikey: config.apiKey,
-              Authorization: `Bearer ${config.apiKey}`,
-              'Content-Type': file.type,
-            },
-            body,
-            signal: controller.signal,
-          }
+      const thumb = thumbs[index];
+      if (thumb) {
+        await uploadSpotStorageObject(
+          config,
+          `${schoolId}/${id}@480.jpg`,
+          thumb
         );
-
-        if (!response.ok) {
-          const message = await response.text();
-          throw new Error(`Image upload failed: ${message}`);
-        }
-      } finally {
-        clearTimeout(timeout);
       }
 
       return `${config.url}/storage/v1/object/public/spot-images/${objectKey}`;
@@ -1013,7 +1057,7 @@ async function deleteStorageObjects(
   config: SupabaseConfig,
   imageUrls: string[]
 ): Promise<void> {
-  const prefixes = imageUrls
+  const prefixes = expandSpotImageUrlsForDelete(imageUrls)
     .map(storageObjectKeyFromUrl)
     .filter((key): key is string => key !== null);
 
@@ -1034,6 +1078,31 @@ async function deleteStorageObjects(
   if (!response.ok) {
     throw new Error(await response.text());
   }
+}
+
+async function readAndSanitizeImageParts(
+  form: FormData,
+  field: string
+): Promise<ValidationResult<SpotImageFile[]>> {
+  const files = form.getAll(field).filter(isFilePart);
+  if (files.length > MAX_IMAGES) {
+    return {
+      ok: false,
+      message: `A spot can have at most ${MAX_IMAGES} images.`,
+    };
+  }
+
+  for (const file of files) {
+    const imageValidation = validateImageFile({
+      type: file.type,
+      size: file.size,
+    });
+    if (!imageValidation.ok) {
+      return { ok: false, message: imageValidation.message };
+    }
+  }
+
+  return sanitizeUploadedImages(files);
 }
 
 // --- Request helpers --------------------------------------------------------
@@ -1421,6 +1490,31 @@ async function resolveSchoolIdForLocation(
   return fallbackSchoolId;
 }
 
+async function fetchSchoolStateCode(
+  config: SupabaseConfig,
+  schoolId: string
+): Promise<string | null> {
+  const query = new URL(`${config.url}/rest/v1/schools`);
+  query.searchParams.set('id', `eq.${schoolId}`);
+  query.searchParams.set('select', 'state');
+  query.searchParams.set('limit', '1');
+
+  const response = await fetch(query.toString(), {
+    method: 'GET',
+    headers: {
+      apikey: config.apiKey,
+      Authorization: `Bearer ${config.apiKey}`,
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+
+  const rows = (await response.json()) as Array<{ state?: string | null }>;
+  return parseClientUsStateCode(rows[0]?.state ?? null);
+}
+
 export async function POST(request: Request): Promise<Response> {
   const accessToken = readBearerToken(request);
   if (!accessToken) {
@@ -1463,28 +1557,29 @@ export async function POST(request: Request): Promise<Response> {
     description: readTextField(form, 'description'),
     latitude: readTextField(form, 'latitude'),
     longitude: readTextField(form, 'longitude'),
+    state: readTextField(form, 'state'),
   });
   if (!bodyValidation.ok) {
     return Response.json({ error: bodyValidation.message }, { status: 400 });
   }
 
-  const files = form.getAll('image').filter(isFilePart);
-  if (files.length > MAX_IMAGES) {
-    return Response.json(
-      { error: `A spot can have at most ${MAX_IMAGES} images.` },
-      { status: 400 }
-    );
-  }
-  for (const file of files) {
-    const imageValidation = validateImageFile({ type: file.type, size: file.size });
-    if (!imageValidation.ok) {
-      return Response.json({ error: imageValidation.message }, { status: 400 });
-    }
-  }
-
-  const sanitizedImages = await sanitizeUploadedImages(files);
+  const sanitizedImages = await readAndSanitizeImageParts(form, 'image');
   if (!sanitizedImages.ok) {
     return Response.json({ error: sanitizedImages.message }, { status: 400 });
+  }
+
+  const sanitizedThumbs = await readAndSanitizeImageParts(form, 'imageThumb');
+  if (!sanitizedThumbs.ok) {
+    return Response.json({ error: sanitizedThumbs.message }, { status: 400 });
+  }
+  if (
+    sanitizedThumbs.value.length > 0 &&
+    sanitizedThumbs.value.length !== sanitizedImages.value.length
+  ) {
+    return Response.json(
+      { error: 'Thumb count must match image count.' },
+      { status: 400 }
+    );
   }
 
   const schoolId = await resolveSchoolIdForLocation(
@@ -1499,7 +1594,8 @@ export async function POST(request: Request): Promise<Response> {
     imageUrls = await uploadImages(
       config,
       schoolId,
-      sanitizedImages.value
+      sanitizedImages.value,
+      sanitizedThumbs.value
     );
   } catch (error) {
     console.error('Uploading spot images failed:', error);
@@ -1510,10 +1606,20 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
+    let resolvedState = bodyValidation.value.state;
+    if (!resolvedState) {
+      try {
+        resolvedState = await fetchSchoolStateCode(config, schoolId);
+      } catch (error) {
+        console.error('Resolving school state for spot failed:', error);
+      }
+    }
+
     const record = buildInsertRecord(
       { ...bodyValidation.value, schoolId },
       auth.userId,
-      imageUrls
+      imageUrls,
+      resolvedState
     );
     const insertUrl = new URL(`${config.url}/rest/v1/spots`);
     insertUrl.searchParams.set('select', SPOT_SELECT_COLUMNS);
@@ -1634,23 +1740,23 @@ export async function PATCH(request: Request): Promise<Response> {
     );
   }
 
-  const files = form.getAll('image').filter(isFilePart);
-  if (files.length > MAX_IMAGES) {
-    return Response.json(
-      { error: `A spot can have at most ${MAX_IMAGES} images.` },
-      { status: 400 }
-    );
-  }
-  for (const file of files) {
-    const imageValidation = validateImageFile({ type: file.type, size: file.size });
-    if (!imageValidation.ok) {
-      return Response.json({ error: imageValidation.message }, { status: 400 });
-    }
-  }
-
-  const sanitizedImages = await sanitizeUploadedImages(files);
+  const sanitizedImages = await readAndSanitizeImageParts(form, 'image');
   if (!sanitizedImages.ok) {
     return Response.json({ error: sanitizedImages.message }, { status: 400 });
+  }
+
+  const sanitizedThumbs = await readAndSanitizeImageParts(form, 'imageThumb');
+  if (!sanitizedThumbs.ok) {
+    return Response.json({ error: sanitizedThumbs.message }, { status: 400 });
+  }
+  if (
+    sanitizedThumbs.value.length > 0 &&
+    sanitizedThumbs.value.length !== sanitizedImages.value.length
+  ) {
+    return Response.json(
+      { error: 'Thumb count must match image count.' },
+      { status: 400 }
+    );
   }
 
   const imageOrderRaw = readTextField(form, 'imageOrder');
@@ -1663,7 +1769,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const resolved = resolveImageOrder(
       parsedOrder.value,
       ownership.imageUrls,
-      files.length
+      sanitizedImages.value.length
     );
     if (!resolved.ok) {
       return Response.json({ error: resolved.message }, { status: 400 });
@@ -1676,7 +1782,12 @@ export async function PATCH(request: Request): Promise<Response> {
     try {
       const uploadedUrls =
         sanitizedImages.value.length > 0
-          ? await uploadImages(config, ownership.schoolId, sanitizedImages.value)
+          ? await uploadImages(
+              config,
+              ownership.schoolId,
+              sanitizedImages.value,
+              sanitizedThumbs.value
+            )
           : [];
       nextImageUrls = imageOrder
         ? imageOrder.map((entry) =>

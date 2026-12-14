@@ -14,7 +14,6 @@ export function useXpFeedback() {
   const profileHydrated = useProfileStore((state) => state.hasHydrated);
   const xpHydrated = useXpFeedbackStore((state) => state.hasHydrated);
   const applyXpSnapshot = useXpFeedbackStore((state) => state.applyXpSnapshot);
-  const toast = useXpFeedbackStore((state) => state.toast);
   const rankUp = useXpFeedbackStore((state) => state.rankUp);
 
   useEffect(() => {
@@ -35,10 +34,10 @@ export function useXpFeedback() {
   ]);
 
   useEffect(() => {
-    if (toast || rankUp) {
+    if (rankUp) {
       triggerHaptic('success');
     }
-  }, [rankUp, toast]);
+  }, [rankUp]);
 
   useEffect(() => {
     if (!userId || !accessToken) {

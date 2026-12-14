@@ -1,8 +1,8 @@
-import { testFlightJoinUrl } from "../../constants/site";
+import { appStoreUrl } from "../../constants/site";
 import { WaitlistForm } from "./waitlist-form";
 
 export function BetaAccess() {
-  const testFlightUrl = testFlightJoinUrl();
+  const storeUrl = appStoreUrl();
 
   return (
     <div className="mt-8 grid w-full gap-4 text-left sm:grid-cols-2">
@@ -11,29 +11,28 @@ export function BetaAccess() {
           iPhone
         </p>
         <h2 className="mt-2 text-xl font-black uppercase tracking-[-0.03em] text-ink">
-          Install with TestFlight
+          Download on the App Store
         </h2>
         <p className="mt-3 text-sm leading-6 text-muted">
-          Tap the link, install Apple’s TestFlight app if you need it, then
-          install SkateU. Use the Apple ID on that iPhone.
+          Tap the link to open the App Store and install SkateU on that iPhone.
         </p>
-        {testFlightUrl ? (
+        {storeUrl ? (
           <a
-            href={testFlightUrl}
+            href={storeUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-5 inline-flex min-h-14 items-center justify-center rounded-xl bg-accent px-6 text-center text-sm font-bold text-brand transition-colors hover:bg-accent-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none"
           >
-            Get the iOS beta
+            Download on the App Store
           </a>
         ) : (
           <p className="mt-5 text-sm font-medium text-muted">
-            The TestFlight link is not on this site yet. Check back shortly.
+            The App Store link is not on this site yet. Check back shortly.
           </p>
         )}
         <p className="mt-4 text-xs font-medium leading-5 text-muted">
-          You must be 13 or older. Apple handles TestFlight under Apple’s
-          privacy policy.
+          You must be 13 or older. Apple handles App Store downloads under
+          Apple’s privacy policy.
         </p>
       </article>
 

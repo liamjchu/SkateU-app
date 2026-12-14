@@ -226,6 +226,8 @@ export default function ZoomablePhoto({
               recyclingKey={uri}
               contentFit="contain"
               cachePolicy="memory-disk"
+              placeholder={{ blurhash: 'L6PZfSi_.AyE_3t7t7R**0o#DgR4' }}
+              transition={180}
               style={[{ width, height }, imageStyle]}
               accessible={false}
               onLoad={() => setReady(true)}

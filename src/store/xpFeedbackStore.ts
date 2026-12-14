@@ -2,18 +2,12 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { getClientStorage } from '../lib/clientStorage';
 import {
-  formatXpGainToast,
   rankFromXp,
   type XpEventReason,
   type XpRank,
 } from '../lib/xpRank';
 
 export const XP_FEEDBACK_CACHE_KEY = '@skateu:xp-feedback';
-
-export type XpToast = {
-  title: string;
-  message: string;
-};
 
 export type XpRankUp = {
   rank: XpRank;
@@ -23,7 +17,6 @@ type XpFeedbackState = {
   lastSeenUserId: string | null;
   lastSeenXp: number | null;
   hasHydrated: boolean;
-  toast: XpToast | null;
   rankUp: XpRankUp | null;
   setHasHydrated: (hasHydrated: boolean) => void;
   applyXpSnapshot: (
@@ -31,7 +24,6 @@ type XpFeedbackState = {
     xpTotal: number,
     reasonHint?: XpEventReason | null
   ) => void;
-  clearToast: () => void;
   clearRankUp: () => void;
   resetForUser: () => void;
 };
@@ -42,10 +34,9 @@ export const useXpFeedbackStore = create<XpFeedbackState>()(
       lastSeenUserId: null,
       lastSeenXp: null,
       hasHydrated: false,
-      toast: null,
       rankUp: null,
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
-      applyXpSnapshot: (userId, xpTotal, reasonHint) => {
+      applyXpSnapshot: (userId, xpTotal, _reasonHint) => {
         const current = get();
         if (
           current.lastSeenUserId !== userId ||
@@ -54,7 +45,6 @@ export const useXpFeedbackStore = create<XpFeedbackState>()(
           set({
             lastSeenUserId: userId,
             lastSeenXp: xpTotal,
-            toast: null,
             rankUp: null,
           });
           return;
@@ -76,24 +66,19 @@ export const useXpFeedbackStore = create<XpFeedbackState>()(
           set({
             lastSeenXp: xpTotal,
             rankUp: { rank: nextRank },
-            toast: null,
           });
           return;
         }
 
         set({
           lastSeenXp: xpTotal,
-          toast: formatXpGainToast(xpTotal - previousXp, reasonHint),
-          rankUp: null,
         });
       },
-      clearToast: () => set({ toast: null }),
       clearRankUp: () => set({ rankUp: null }),
       resetForUser: () =>
         set({
           lastSeenUserId: null,
           lastSeenXp: null,
-          toast: null,
           rankUp: null,
         }),
     }),

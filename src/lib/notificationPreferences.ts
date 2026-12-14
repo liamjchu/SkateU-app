@@ -14,22 +14,24 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   notifySpotUpdates: true,
 };
 
-const SOCIAL_TYPES: NotificationType[] = [
-  'spot_like',
+/** High-signal types that may send a phone push when prefs allow. */
+const PUSH_ALLOWLIST: NotificationType[] = [
+  'spot_comment',
+  'comment_reply',
+  'follow',
+  'spot_approved',
+  'spot_removed',
+  'achievement_unlocked',
+];
+
+const SOCIAL_PUSH_TYPES: NotificationType[] = [
   'spot_comment',
   'comment_reply',
   'follow',
 ];
 
-const CAMPUS_TYPES: NotificationType[] = [
-  'saved_school_spot',
-  'liked_spot_comment',
-];
-
-const SPOT_UPDATE_TYPES: NotificationType[] = [
+const SPOT_UPDATE_PUSH_TYPES: NotificationType[] = [
   'spot_approved',
-  'spot_uploaded',
-  'spot_under_review',
   'spot_removed',
 ];
 
@@ -86,13 +88,17 @@ export function preferenceAllowsPush(
   if (!prefs.pushEnabled) {
     return false;
   }
-  if (SOCIAL_TYPES.includes(type)) {
+  if (!PUSH_ALLOWLIST.includes(type)) {
+    return false;
+  }
+  // Personal badge unlocks follow the master push toggle only.
+  if (type === 'achievement_unlocked') {
+    return true;
+  }
+  if (SOCIAL_PUSH_TYPES.includes(type)) {
     return prefs.notifySocial;
   }
-  if (CAMPUS_TYPES.includes(type)) {
-    return prefs.notifyCampus;
-  }
-  if (SPOT_UPDATE_TYPES.includes(type)) {
+  if (SPOT_UPDATE_PUSH_TYPES.includes(type)) {
     return prefs.notifySpotUpdates;
   }
   return false;

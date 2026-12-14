@@ -610,19 +610,26 @@ export default function AddSpotScreen() {
     setSaveError(null);
     triggerHaptic('success');
 
-    const payload = {
-      schoolId,
-      name: name.trim(),
-      description: description.trim(),
-      latitude: selectedLocation.latitude,
-      longitude: selectedLocation.longitude,
-      images: media
-        .filter((item) => item.kind === 'new')
-        .map((item) => item.asset),
-    };
-
     void (async () => {
       try {
+        const { resolveSpotStateFromCoordinates } = await import(
+          '../lib/resolveSpotState'
+        );
+        const state = await resolveSpotStateFromCoordinates(
+          selectedLocation.latitude,
+          selectedLocation.longitude
+        );
+        const payload = {
+          schoolId,
+          name: name.trim(),
+          description: description.trim(),
+          latitude: selectedLocation.latitude,
+          longitude: selectedLocation.longitude,
+          images: media
+            .filter((item) => item.kind === 'new')
+            .map((item) => item.asset),
+          state,
+        };
         await addSpot(payload, accessToken, { signal });
         if (activeSubmissionSignalRef.current !== signal || signal.aborted) {
           return;

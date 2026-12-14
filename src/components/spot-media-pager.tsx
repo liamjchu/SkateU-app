@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -8,6 +7,8 @@ import {
     View,
 } from 'react-native';
 import { colors } from '../constants/colors';
+import { prefetchRemoteImages } from '../lib/prefetchRemoteImages';
+import type { RemoteImageSize } from '../lib/remoteImageUrl';
 import { shouldMountPagerImage } from '../lib/spotMediaPager';
 import CachedRemoteImage from './CachedRemoteImage';
 import FeedbackPressable from './FeedbackPressable';
@@ -18,6 +19,8 @@ type SpotMediaPagerProps = {
   onPressIndex: (index: number) => void;
   accessibilityName: string;
   imageClassName?: string;
+  /** Sheet/feed previews can use card thumbs; fullscreen keep full. */
+  imageSize?: RemoteImageSize;
 };
 
 export default function SpotMediaPager({
@@ -26,6 +29,7 @@ export default function SpotMediaPager({
   onPressIndex,
   accessibilityName,
   imageClassName,
+  imageSize = 'card',
 }: SpotMediaPagerProps) {
   const [width, setWidth] = useState(0);
   const [index, setIndex] = useState(0);
@@ -36,13 +40,18 @@ export default function SpotMediaPager({
     );
   }, [uris.length]);
 
-  const prefetchKey = uris.join('\n');
+  const prefetchKey = `${imageSize}\n${uris.join('\n')}`;
   useEffect(() => {
     if (!prefetchKey) {
       return;
     }
-    void Image.prefetch(prefetchKey.split('\n'), 'memory-disk');
-  }, [prefetchKey]);
+    const nextUris = prefetchKey.split('\n').slice(1);
+    prefetchRemoteImages(nextUris, imageSize);
+    if (imageSize !== 'full') {
+      // Warm the full files in the background for lightbox / zoom.
+      prefetchRemoteImages(nextUris, 'full');
+    }
+  }, [prefetchKey, imageSize]);
 
   if (uris.length === 0) {
     return null;
@@ -93,6 +102,7 @@ export default function SpotMediaPager({
         >
           <CachedRemoteImage
             uri={firstUri}
+            size={imageSize}
             priority="high"
             style={{ width, height }}
             className={`bg-surface-soft ${imageClassName ?? ''}`}
@@ -126,6 +136,7 @@ export default function SpotMediaPager({
                 {shouldMountPagerImage(photoIndex, index) ? (
                   <CachedRemoteImage
                     uri={uri}
+                    size={imageSize}
                     priority={photoIndex === index ? 'high' : 'low'}
                     style={{ width: pageWidth, height }}
                     className={`bg-surface-soft ${imageClassName ?? ''}`}
