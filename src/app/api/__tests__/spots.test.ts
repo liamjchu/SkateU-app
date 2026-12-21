@@ -39,7 +39,8 @@ import {
     validatePostBody,
     validateSchoolId,
     validateSpotId,
-    VISIBLE_SPOT_STATUS_FILTER
+    VISIBLE_SPOT_STATUS_FILTER,
+    applyRecentFeedSpotFilter,
 } from '../spots+api';
 
 const mockDeferredTasks: Array<() => Promise<unknown> | void> = [];
@@ -163,11 +164,13 @@ describe('mapSpot', () => {
   it('populates every required field with the correct type', () => {
     const rowArb = fc.record({
       id: fc.string({ minLength: 1 }),
-      school_id: fc.string({ minLength: 1 }),
+      school_id: fc.option(fc.string({ minLength: 1 }), { nil: null }),
       name: fc.string(),
       description: fc.string(),
       latitude: fc.double({ noNaN: true }),
       longitude: fc.double({ noNaN: true }),
+      city: fc.option(fc.string(), { nil: null }),
+      state: fc.option(fc.string(), { nil: null }),
       image_urls: fc.array(fc.string()),
       created_at: fc.date({ noInvalidDate: true }).map((d) => d.toISOString()),
       updated_at: fc.date({ noInvalidDate: true }).map((d) => d.toISOString()),
@@ -192,12 +195,13 @@ describe('mapSpot', () => {
         expect(Array.isArray(spot.imageUris)).toBe(true);
         expect(typeof spot.city).toBe('string');
         expect(typeof spot.state).toBe('string');
-        expect(spot.schoolId).toBe(row.school_id);
-        expect(typeof spot.commentCount).toBe('number');
-        if (row.schools === null) {
-          expect(spot.city).toBe('');
-          expect(spot.state).toBe('');
+        expect(typeof spot.schoolName).toBe('string');
+        if (row.school_id) {
+          expect(spot.schoolId).toBe(row.school_id);
+        } else {
+          expect(spot.schoolId).toBeUndefined();
         }
+        expect(typeof spot.commentCount).toBe('number');
       }),
       { numRuns: 100 }
     );
@@ -236,16 +240,21 @@ describe('validatePostBody', () => {
         const lng = Number(rawLng);
 
         const schoolOk =
-          schoolId.length >= 1 &&
-          schoolId.length <= MAX_SCHOOL_ID_LENGTH &&
-          /^[A-Za-z0-9_-]+$/.test(schoolId);
+          schoolId.length === 0 ||
+          (schoolId.length <= MAX_SCHOOL_ID_LENGTH &&
+            /^[A-Za-z0-9_-]+$/.test(schoolId));
         const nameOk = name.length >= 1 && name.length <= NAME_MAX;
         const descOk = description.length >= 1 && description.length <= DESCRIPTION_MAX;
         const latOk =
           rawLat.length > 0 && Number.isFinite(lat) && lat >= -90 && lat <= 90;
         const lngOk =
           rawLng.length > 0 && Number.isFinite(lng) && lng >= -180 && lng <= 180;
-        const expected = schoolOk && nameOk && descOk && latOk && lngOk;
+        // Bootstrap default map center is rejected even when coords parse.
+        const notDefaultCenter = !(
+          Math.abs(lat - 41.8268) < 1e-9 && Math.abs(lng - -71.401) < 1e-9
+        );
+        const expected =
+          schoolOk && nameOk && descOk && latOk && lngOk && notDefaultCenter;
 
         const result = validatePostBody(fields);
         expect(result.ok).toBe(expected);
@@ -254,12 +263,12 @@ describe('validatePostBody', () => {
           if (!schoolOk) {
             expect(result.message).toContain('schoolId');
           } else if (!nameOk) {
-            expect(result.message).toContain('name');
+            expect(result.message.toLowerCase()).toContain('name');
           } else if (!descOk) {
-            expect(result.message).toContain('description');
+            expect(result.message.toLowerCase()).toContain('description');
           } else if (!latOk) {
             expect(result.message).toContain('latitude');
-          } else {
+          } else if (!lngOk) {
             expect(result.message).toContain('longitude');
           }
         }
@@ -284,7 +293,9 @@ describe('buildInsertRecord', () => {
           description: fc.string({ minLength: 1, maxLength: DESCRIPTION_MAX }),
           latitude: fc.double({ min: -90, max: 90, noNaN: true }),
           longitude: fc.double({ min: -180, max: 180, noNaN: true }),
+          city: fc.constant(null),
           state: fc.constant(null),
+          country: fc.constant(null),
         }),
         fc.string({ minLength: 1 }),
         fc.string({ minLength: 1 }),
@@ -424,7 +435,7 @@ describe('sanitizeUploadedImages', () => {
 // --- GET edge cases (4.2) ---------------------------------------------------
 
 describe('GET /api/spots', () => {
-  it('returns 200 with an empty collection when no rows match', async () => {
+  it('returns 200 with an empty collection when no viewport bounds are provided', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) => jsonResponse([]));
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -432,11 +443,30 @@ describe('GET /api/spots', () => {
     const response = await GET(new Request('https://app.test/api/spots'));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ spots: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 200 with an empty collection when no rows match the viewport', async () => {
+    setConfigured();
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) => jsonResponse([]));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request(
+        'https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98&maxLng=-97'
+      )
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ spots: [] });
     const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
     expect(spotsUrl.searchParams.get('status')).toBe(VISIBLE_SPOT_STATUS_FILTER);
     expect(spotsUrl.searchParams.get('school_id')).toBeNull();
     expect(spotsUrl.searchParams.get('limit')).toBe(String(MAP_SPOTS_LIMIT));
+    expect(spotsUrl.searchParams.get('and')).toContain('latitude.gte.30');
   });
+
+  const VIEWPORT_SPOTS_URL =
+    'https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98&maxLng=-97';
 
   it('filters blocked creators when a bearer token is present', async () => {
     setConfigured();
@@ -459,7 +489,7 @@ describe('GET /api/spots', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const response = await GET(
-      new Request('https://app.test/api/spots', {
+      new Request(VIEWPORT_SPOTS_URL, {
         headers: { Authorization: 'Bearer good-token' },
       })
     );
@@ -493,7 +523,7 @@ describe('GET /api/spots', () => {
     };
     global.fetch = jest.fn(async () => jsonResponse([row])) as unknown as typeof fetch;
 
-    const response = await GET(new Request('https://app.test/api/spots'));
+    const response = await GET(new Request(VIEWPORT_SPOTS_URL));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       spots: [
@@ -506,6 +536,8 @@ describe('GET /api/spots', () => {
           imageUris: ['https://img/1.jpg'],
           city: 'Austin',
           state: 'TX',
+          kind: 'street',
+          source: null,
           schoolId: 'school1',
           creatorUsername: 'skater_jane',
           creatorAvatarUrl: null,
@@ -522,21 +554,21 @@ describe('GET /api/spots', () => {
     });
   });
 
-  it('returns all visible spots without requiring a schoolId', async () => {
+  it('returns viewport spots without requiring a schoolId', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
       jsonResponse([])
     );
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const response = await GET(new Request('https://app.test/api/spots'));
+    const response = await GET(new Request(VIEWPORT_SPOTS_URL));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ spots: [] });
     const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
     expect(spotsUrl.searchParams.get('school_id')).toBeNull();
   });
 
-  it('ignores a leftover schoolId query param', async () => {
+  it('ignores a leftover schoolId query param when a viewport is present', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
       jsonResponse([])
@@ -544,7 +576,7 @@ describe('GET /api/spots', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const response = await GET(
-      new Request('https://app.test/api/spots?schoolId=school1')
+      new Request(`${VIEWPORT_SPOTS_URL}&schoolId=school1`)
     );
     expect(response.status).toBe(200);
     const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
@@ -591,7 +623,69 @@ describe('GET /api/spots', () => {
     expect(recentUrl.searchParams.get('order')).toBe('created_at.desc,id.desc');
     expect(recentUrl.searchParams.get('limit')).toBe(String(HOME_SPOTS_PAGE_SIZE));
     expect(recentUrl.searchParams.get('status')).toBe(VISIBLE_SPOT_STATUS_FILTER);
+    expect(recentUrl.searchParams.get('or')).toBe(
+      '(kind.eq.street,and(kind.eq.skatepark,image_urls.neq.{},description.neq.))'
+    );
     expect(recentUrl.searchParams.get('offset')).toBeNull();
+  });
+
+  it('drops bare skateparks from the recent feed', async () => {
+    setConfigured();
+    const barePark: DatabaseSpot = {
+      id: 'park-bare',
+      school_id: 'school1',
+      name: 'Empty Park',
+      description: 'Skatepark listed on OpenStreetMap.',
+      latitude: 10,
+      longitude: 20,
+      image_urls: [],
+      kind: 'skatepark',
+      source: 'osm',
+      created_at: '2024-06-02T00:00:00.000Z',
+      updated_at: '2024-06-02T00:00:00.000Z',
+      likes_count: 0,
+      schools: { name: 'UT Austin', city: 'Austin', state: 'TX' },
+      creator: null,
+    };
+    const filledPark: DatabaseSpot = {
+      ...barePark,
+      id: 'park-filled',
+      name: 'Filled Park',
+      description: 'Smooth bowls near campus.',
+      image_urls: ['https://cdn.test/park.jpg'],
+    };
+    const street: DatabaseSpot = {
+      ...barePark,
+      id: 'spot-street',
+      name: 'Ledge',
+      description: 'A ledge',
+      image_urls: ['https://cdn.test/ledge.jpg'],
+      kind: 'street',
+      source: null,
+      creator: { username: 'skater_jane' },
+    };
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
+      jsonResponse([barePark, filledPark, street])
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request('https://app.test/api/spots?recent=1')
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { spots: Array<{ id: string }> };
+    expect(body.spots.map((spot) => spot.id).sort()).toEqual([
+      'park-filled',
+      'spot-street',
+    ]);
+  });
+
+  it('builds the recent-feed skatepark eligibility filter', () => {
+    const query = new URL('https://example.test/rest/v1/spots');
+    applyRecentFeedSpotFilter(query);
+    expect(query.searchParams.get('or')).toBe(
+      '(kind.eq.street,and(kind.eq.skatepark,image_urls.neq.{},description.neq.))'
+    );
   });
 
   it('ranks recent spots by recency and engagement then pages them', async () => {
@@ -702,7 +796,7 @@ describe('GET /api/spots', () => {
     expect(recentUrl.searchParams.get('schools.type')).toBeNull();
   });
 
-  it('ignores an invalid leftover schoolId query param', async () => {
+  it('ignores an invalid leftover schoolId query param when a viewport is present', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
       jsonResponse([])
@@ -710,7 +804,9 @@ describe('GET /api/spots', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const response = await GET(
-      new Request('https://app.test/api/spots?schoolId=bad%20id')
+      new Request(
+        'https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98&maxLng=-97&schoolId=bad%20id'
+      )
     );
     expect(response.status).toBe(200);
     const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
@@ -723,7 +819,9 @@ describe('GET /api/spots', () => {
     delete process.env.SUPABASE_ANON_KEY;
 
     const response = await GET(
-      new Request('https://app.test/api/spots?schoolId=school1')
+      new Request(
+        'https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98&maxLng=-97'
+      )
     );
     expect(response.status).toBe(500);
   });
@@ -735,7 +833,9 @@ describe('GET /api/spots', () => {
     ) as unknown as typeof fetch;
 
     const response = await GET(
-      new Request('https://app.test/api/spots?schoolId=school1')
+      new Request(
+        'https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98&maxLng=-97'
+      )
     );
     expect(response.status).toBe(500);
   });
@@ -867,6 +967,21 @@ describe('POST /api/spots', () => {
       if (requestUrl.includes('/auth/v1/user')) {
         return jsonResponse({ id: 'user-1' });
       }
+      if (requestUrl.includes('/rpc/nearest_school')) {
+        return jsonResponse([
+          {
+            id: 'school1',
+            name: 'RISD',
+            city: 'Providence',
+            state: 'RI',
+            country: 'US',
+            latitude: 41.826,
+            longitude: -71.408,
+            numspots: 8,
+            type: 'higher_ed',
+          },
+        ]);
+      }
       if (requestUrl.includes('api.openai.com')) {
         return openAIApprovalResponse();
       }
@@ -876,7 +991,7 @@ describe('POST /api/spots', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const response = await POST(
-      makePostRequest(validForm(), { Authorization: 'Bearer good-token' })
+      makePostRequest(providenceForm(), { Authorization: 'Bearer good-token' })
     );
     expect(response.status).toBe(500);
     const body = (await response.json()) as Record<string, unknown>;
@@ -942,6 +1057,16 @@ describe('POST /api/spots', () => {
     });
   });
 
+  function providenceForm(schoolId = 'school1'): FormData {
+    const form = new FormData();
+    form.append('schoolId', schoolId);
+    form.append('name', 'Rail');
+    form.append('description', 'A nice rail');
+    form.append('latitude', '41.82');
+    form.append('longitude', '-71.41');
+    return form;
+  }
+
   it('saves the geographically closest school, not the selected schoolId', async () => {
     setConfigured();
     const createdRow: DatabaseSpot = {
@@ -969,6 +1094,7 @@ describe('POST /api/spots', () => {
             name: 'RISD',
             city: 'Providence',
             state: 'RI',
+            country: 'US',
             latitude: 41.826,
             longitude: -71.408,
             numspots: 8,
@@ -983,9 +1109,10 @@ describe('POST /api/spots', () => {
     });
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const form = validForm();
     const response = await POST(
-      makePostRequest(form, { Authorization: 'Bearer good-token' })
+      makePostRequest(providenceForm('brown'), {
+        Authorization: 'Bearer good-token',
+      })
     );
     expect(response.status).toBe(201);
 
@@ -1030,6 +1157,7 @@ describe('POST /api/spots', () => {
             name: 'RISD',
             city: 'Providence',
             state: 'RI',
+            country: 'US',
             latitude: 41.826,
             longitude: -71.408,
             numspots: 8,
@@ -1045,7 +1173,9 @@ describe('POST /api/spots', () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const response = await POST(
-      makePostRequest(validForm(), { Authorization: 'Bearer good-token' })
+      makePostRequest(providenceForm('brown'), {
+        Authorization: 'Bearer good-token',
+      })
     );
     expect(response.status).toBe(201);
 
@@ -1058,7 +1188,84 @@ describe('POST /api/spots', () => {
       school_id: string;
     };
     expect(inserted.school_id).toBe('closest-school');
-    expect(inserted.school_id).not.toBe('school1');
+    expect(inserted.school_id).not.toBe('brown');
+  });
+
+  it('saves a place-labeled spot when no campus is within 50 km', async () => {
+    setConfigured();
+    const createdRow: DatabaseSpot = {
+      id: 'spot-place-1',
+      school_id: null,
+      name: 'Rail',
+      description: 'A nice rail',
+      latitude: 34.05,
+      longitude: -118.25,
+      city: 'Los Angeles',
+      state: 'CA',
+      image_urls: [],
+      created_at: '2024-01-01T00:00:00.000Z',
+      updated_at: '2024-01-01T00:00:00.000Z',
+      schools: null,
+      creator: { username: 'skater_jane' },
+    };
+    const fetchMock: FetchMock = jest.fn(async (input) => {
+      const requestUrl = input.toString();
+      if (requestUrl.includes('/auth/v1/user')) {
+        return jsonResponse({ id: 'user-1' });
+      }
+      if (requestUrl.includes('/rpc/nearest_school')) {
+        return jsonResponse([]);
+      }
+      if (requestUrl.includes('/rest/v1/schools')) {
+        return jsonResponse([
+          {
+            id: 'brown',
+            name: 'Brown University',
+            city: 'Providence',
+            state: 'RI',
+            country: 'US',
+            latitude: 41.8268,
+            longitude: -71.4025,
+            numspots: 12,
+            type: 'higher_ed',
+          },
+        ]);
+      }
+      if (requestUrl.includes('api.openai.com')) {
+        return openAIApprovalResponse();
+      }
+      return jsonResponse([createdRow], 201);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const form = new FormData();
+    form.append('schoolId', 'brown');
+    form.append('name', 'Rail');
+    form.append('description', 'A nice rail');
+    form.append('latitude', '34.05');
+    form.append('longitude', '-118.25');
+    form.append('city', 'Los Angeles');
+    form.append('state', 'CA');
+    form.append('country', 'United States');
+
+    const response = await POST(
+      makePostRequest(form, { Authorization: 'Bearer good-token' })
+    );
+    expect(response.status).toBe(201);
+
+    const insertCall = fetchMock.mock.calls.find(
+      (call) =>
+        call[0].toString().includes('/rest/v1/spots') &&
+        call[1]?.method === 'POST'
+    );
+    const inserted = JSON.parse(String(insertCall?.[1]?.body)) as {
+      school_id: string | null;
+      city: string;
+      state: string;
+    };
+    expect(inserted.school_id).toBeNull();
+    expect(inserted.city).toBe('Los Angeles');
+    expect(inserted.state).toBe('CA');
   });
 
   it('returns 422 with a gentle reason when moderation rejects the spot', async () => {
@@ -1478,9 +1685,32 @@ describe('mapSpot new fields', () => {
     const spot = mapSpot(row);
     expect(spot.updatedAt).toBe('2024-02-02T00:00:00.000Z');
     expect(spot.schoolName).toBe('UT Austin');
+    expect(spot.kind).toBe('street');
     expect(spot.commentCount).toBe(0);
     expect(spot.creatorAvatarUrl).toBeNull();
     expect(spot.creatorRank).toBe('hobbyist');
+  });
+
+  it('maps skatepark kind and source from the database row', () => {
+    const row = {
+      id: 'park1',
+      school_id: 'school1',
+      name: 'Burnside',
+      description: '',
+      latitude: 45.5,
+      longitude: -122.6,
+      image_urls: [],
+      kind: 'skatepark',
+      source: 'osm',
+      created_at: '2024-01-01T00:00:00.000Z',
+      updated_at: '2024-01-01T00:00:00.000Z',
+      schools: { name: 'PSU', city: 'Portland', state: 'OR' },
+      creator: null,
+    };
+    const spot = mapSpot(row);
+    expect(spot.kind).toBe('skatepark');
+    expect(spot.source).toBe('osm');
+    expect(spot.creatorUserId).toBeNull();
   });
 
   it('defaults schoolName and timestamps to empty string when absent', () => {
@@ -1504,6 +1734,28 @@ describe('mapSpot new fields', () => {
     expect(spot.creatorAvatarUrl).toBeNull();
     expect(spot.creatorRank).toBeUndefined();
     expect(spot.commentCount).toBe(0);
+  });
+
+  it('uses town/state as schoolName when the spot has no campus', () => {
+    const spot = mapSpot({
+      id: 'spot-place',
+      school_id: null,
+      name: 'Rail',
+      description: 'A rail',
+      latitude: 34.05,
+      longitude: -118.25,
+      city: 'Los Angeles',
+      state: 'CA',
+      image_urls: [],
+      created_at: '2024-01-01T00:00:00.000Z',
+      updated_at: '2024-01-01T00:00:00.000Z',
+      schools: null,
+      creator: null,
+    });
+    expect(spot.schoolId).toBeUndefined();
+    expect(spot.city).toBe('Los Angeles');
+    expect(spot.state).toBe('CA');
+    expect(spot.schoolName).toBe('Los Angeles, CA');
   });
 
   it('maps moderated SkateU avatars and ignores OAuth photo URLs', () => {

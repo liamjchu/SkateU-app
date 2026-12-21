@@ -108,6 +108,35 @@ describe('xpRank', () => {
     });
   });
 
+  it('formats skatepark contribution XP history and toasts', () => {
+    expect(parseXpEventReason('skatepark_first_photo')).toBe(
+      'skatepark_first_photo'
+    );
+    expect(parseXpEventReason('skatepark_comment')).toBe('skatepark_comment');
+    expect(
+      formatXpEventLine({
+        delta: 10,
+        reason: 'skatepark_first_photo',
+        spotName: 'Burnside',
+      })
+    ).toBe('+10 · First photo on “Burnside”');
+    expect(
+      formatXpEventLine({
+        delta: 2,
+        reason: 'skatepark_comment',
+        spotName: null,
+      })
+    ).toBe('+2 · Comment on a skatepark');
+    expect(formatXpGainToast(10, 'skatepark_first_photo')).toEqual({
+      title: '+10 XP',
+      message: 'First skatepark photo',
+    });
+    expect(formatXpGainToast(2, 'skatepark_comment')).toEqual({
+      title: '+2 XP',
+      message: 'Skatepark comment',
+    });
+  });
+
   it('counts down to the next UTC midnight for rewarded ad resets', () => {
     // 2026-12-10 18:47:30 UTC → 5h 12m 30s until midnight
     const afternoon = Date.UTC(2026, 11, 10, 18, 47, 30);

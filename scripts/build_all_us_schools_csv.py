@@ -46,7 +46,7 @@ MANUAL_DOWNLOAD_URLS = [
     "IPEDS complete files: https://nces.ed.gov/ipeds/use-the-data/download-access-database",
 ]
 
-OUTPUT_COLUMNS = ["name", "city", "state", "latitude", "longitude", "type"]
+OUTPUT_COLUMNS = ["name", "city", "state", "country", "latitude", "longitude", "type"]
 US_STATES = {
     "AL",
     "AK",
@@ -470,6 +470,7 @@ def write_output(records: list[SchoolRecord], output_path: Path) -> None:
                     "name": record.name,
                     "city": record.city,
                     "state": record.state,
+                    "country": "US",
                     "latitude": record.latitude,
                     "longitude": record.longitude,
                     "type": record.type,

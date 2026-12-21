@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import { Image, type ImageProps } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { colors } from '../constants/colors';
 import {
   remoteImageUri,
@@ -33,11 +33,11 @@ export default function CachedRemoteImage({
 }: CachedRemoteImageProps) {
   const preferredUri = remoteImageUri(uri, size);
   const [activeUri, setActiveUri] = useState(preferredUri);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setActiveUri(preferredUri);
-    setStatus('loading');
+    setFailed(false);
   }, [preferredUri]);
 
   return (
@@ -52,30 +52,21 @@ export default function CachedRemoteImage({
         accessible={accessible}
         placeholder={{ blurhash: PLACEHOLDER_BLURHASH }}
         placeholderContentFit="cover"
-        transition={180}
-        onLoad={() => setStatus('ready')}
+        transition={120}
         onError={() => {
           if (activeUri !== uri) {
             setActiveUri(uri);
-            setStatus('loading');
+            setFailed(false);
             return;
           }
-          setStatus('error');
+          setFailed(true);
         }}
-        onDisplay={() => setStatus('ready')}
       />
-      {status === 'ready' ? null : (
+      {failed ? (
         <View className="absolute inset-0 z-10 items-center justify-center bg-surface-soft">
-          {status === 'error' ? (
-            <Feather name="image" size={22} color={colors.muted} />
-          ) : (
-            <ActivityIndicator
-              color={colors.accent}
-              accessibilityLabel="Loading photo"
-            />
-          )}
+          <Feather name="image" size={22} color={colors.muted} />
         </View>
-      )}
+      ) : null}
     </View>
   );
 }

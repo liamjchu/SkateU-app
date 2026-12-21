@@ -345,6 +345,7 @@ describe('fetchCreatorSpots', () => {
         imageUris: [],
         city: 'Davis',
         state: 'CA',
+        kind: 'street' as const,
         schoolName: 'UC Davis',
         creatorUsername: 'skater_jane',
         creatorAvatarUrl: null,

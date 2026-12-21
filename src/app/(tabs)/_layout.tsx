@@ -16,6 +16,9 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
+        // Keep inactive tabs (esp. Map WebView) from burning the JS/UI thread.
+        freezeOnBlur: true,
+        lazy: true,
         sceneStyle: { backgroundColor: colors.surface },
       }}
     >

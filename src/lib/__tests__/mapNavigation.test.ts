@@ -15,6 +15,7 @@ const school: School = {
   lng: -71.401,
   city: 'Providence',
   state: 'RI',
+  country: 'US',
   numSpots: 12,
 };
 
@@ -27,6 +28,7 @@ const spot: Spot = {
   imageUris: [],
   city: 'Providence',
   state: 'RI',
+  kind: 'street',
   schoolName: 'Brown',
   schoolId: 'brown',
   creatorUsername: null,
@@ -52,15 +54,34 @@ describe('map navigation helpers', () => {
     });
   });
 
-  it('stores the spot and refuses spots with no campus', () => {
+  it('stores the spot and opens place spots without a campus', () => {
     const router = { navigate: jest.fn() };
-    expect(openSpotOnMap(router as never, { ...spot, schoolId: undefined })).toBe(
-      false
-    );
-    expect(router.navigate).not.toHaveBeenCalled();
+    const placeSpot = {
+      ...spot,
+      schoolId: undefined,
+      schoolName: 'Austin, TX',
+    };
+
+    expect(openSpotOnMap(router as never, placeSpot)).toBe(true);
+    expect(useMapFocusStore.getState().spotId).toBe('spot-1');
+    expect(useMapFocusStore.getState().school).toBeNull();
+    expect(useMapFocusStore.getState().latitude).toBe(placeSpot.latitude);
+    expect(router.navigate).toHaveBeenCalledWith({
+      pathname: '/map',
+      params: expect.objectContaining({
+        spotId: 'spot-1',
+        lat: String(placeSpot.latitude),
+        lng: String(placeSpot.longitude),
+      }),
+    });
+
+    resetNavigationGuard();
+    useMapFocusStore.getState().reset();
+    router.navigate.mockClear();
 
     expect(openSpotOnMap(router as never, spot)).toBe(true);
     expect(useMapFocusStore.getState().spotId).toBe('spot-1');
+    expect(useMapFocusStore.getState().school?.id).toBe('brown');
     expect(useMapFocusStore.getState().latitude).toBe(spot.latitude);
   });
 });

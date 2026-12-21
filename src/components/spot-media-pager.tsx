@@ -46,11 +46,9 @@ export default function SpotMediaPager({
       return;
     }
     const nextUris = prefetchKey.split('\n').slice(1);
+    // Prefetch only the size used by this pager. Full-res warms when the
+    // fullscreen viewer mounts, so sheets/feeds stay light.
     prefetchRemoteImages(nextUris, imageSize);
-    if (imageSize !== 'full') {
-      // Warm the full files in the background for lightbox / zoom.
-      prefetchRemoteImages(nextUris, 'full');
-    }
   }, [prefetchKey, imageSize]);
 
   if (uris.length === 0) {

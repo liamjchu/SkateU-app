@@ -123,11 +123,13 @@ Follow the complete [Backend setup](docs/backend-setup.md). Before this app can 
    ```
 
 5. Create `spot-images` and `avatars` Storage buckets with public read enabled.
-6. Optionally generate and seed school data. This requires Python 3 and temporary server credentials in the terminal that runs the seed:
+6. Optionally generate and seed school data. This requires Python 3 and temporary server credentials in the terminal that runs the seed. Apply the schools country migrations (or re-run `schools_setup.sql` + `school_search_setup.sql`) first.
 
    ```bash
    python scripts/build_all_us_schools_csv.py --download
    npm run seed:schools -- --csv all_us_schools.csv
+   python scripts/build_world_higher_ed_csv.py
+   npm run seed:schools -- --csv world_higher_ed_schools.csv
    ```
 
    Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in that terminal before running the command. Never put either value in a native build, an `EXPO_PUBLIC_*` variable, committed files, or a client `.env.local`.

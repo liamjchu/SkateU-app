@@ -11,6 +11,8 @@ export type School = {
   lng: number
   city: string
   state: string
+  /** ISO 3166-1 alpha-2. Defaults to US for legacy cached rows. */
+  country: string
   numSpots: number
   type?: SchoolType
   // A photo from the school's most-liked spot, present on popular-school results.

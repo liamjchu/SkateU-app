@@ -55,7 +55,7 @@ You are responsible for the content you submit. Do not submit content you do not
 You keep whatever ownership you have in your content. You grant SkateU a worldwide, non-exclusive, royalty-free license to host, store, display, reproduce, adapt (including crop, resize, caption, and add SkateU branding), and share that content:
 
 - In SkateU, so other people can use the app
-- On SkateU’s official social media accounts (currently Instagram, TikTok, and YouTube) and similar SkateU promotional posts
+- On SkateU’s official social media accounts (currently Instagram and YouTube) and similar SkateU promotional posts
 
 When we feature a spot on social media, we may include the campus name and your public username when that is practical.
 

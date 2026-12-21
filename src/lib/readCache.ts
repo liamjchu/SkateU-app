@@ -23,6 +23,10 @@ export const STALE_SCHOOLS_MESSAGE =
   'Showing last saved schools. Pull to retry.';
 export const CONNECTION_REQUIRED_SAVE =
   'You need a connection to save this.';
+export const MAP_TILES_UNAVAILABLE_GPS =
+  'Map tiles unavailable — using GPS.';
+export const OFFLINE_MAP_SPOTS_MESSAGE =
+  'Showing cached spots. Search this area when you’re back online.';
 
 const SCHOOL_TYPES: readonly SchoolType[] = [
   'k12_public',
@@ -74,6 +78,7 @@ export function parseSchool(value: unknown): School | null {
   const lng = readFiniteNumber(value.lng);
   const city = readString(value.city);
   const state = readString(value.state);
+  const countryRaw = readString(value.country);
   const numSpots = readFiniteNumber(value.numSpots);
   if (
     id === null ||
@@ -82,11 +87,17 @@ export function parseSchool(value: unknown): School | null {
     lat === null ||
     lng === null ||
     city === null ||
+    city.length === 0 ||
     state === null ||
     numSpots === null
   ) {
     return null;
   }
+
+  const country =
+    countryRaw && /^[A-Za-z]{2}$/.test(countryRaw)
+      ? countryRaw.toUpperCase()
+      : 'US';
 
   const type = SCHOOL_TYPES.find((item) => item === value.type);
   const spotImageUrl =
@@ -101,6 +112,7 @@ export function parseSchool(value: unknown): School | null {
     lng,
     city,
     state,
+    country,
     numSpots,
     ...(type ? { type } : {}),
     ...(spotImageUrl !== undefined ? { spotImageUrl } : {}),
@@ -189,6 +201,13 @@ export function parseSpot(value: unknown): Spot | null {
   const likeCount = readFiniteNumber(value.likeCount);
   const commentCount = readFiniteNumber(value.commentCount);
   const creatorRank = parseXpRank(value.creatorRank);
+  const kind = value.kind === 'skatepark' ? 'skatepark' : 'street';
+  const source =
+    value.source === null
+      ? null
+      : typeof value.source === 'string'
+        ? value.source
+        : undefined;
 
   return {
     id,
@@ -199,6 +218,8 @@ export function parseSpot(value: unknown): Spot | null {
     imageUris: readStringArray(value.imageUris),
     city,
     state,
+    kind,
+    ...(source !== undefined ? { source } : {}),
     schoolName,
     createdAt,
     updatedAt,

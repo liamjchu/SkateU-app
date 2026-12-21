@@ -11,6 +11,7 @@ const school = {
   lng: -74,
   city: 'New York',
   state: 'NY',
+  country: 'US',
   numSpots: 3,
 };
 
@@ -70,6 +71,7 @@ describe('favoritesStore', () => {
             lng: 2,
             city: 'Austin',
             state: 'TX',
+            country: 'US',
             numSpots: 1,
           },
         ],

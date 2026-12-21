@@ -23,8 +23,14 @@ import {
 } from '../lib/commentForm';
 import { triggerHaptic } from '../lib/haptics';
 import StaleCacheBanner from '../components/StaleCacheBanner';
-import { STALE_COMMENTS_MESSAGE } from '../lib/readCache';
-import { toMutationError } from '../lib/userFacingError';
+import {
+  CONNECTION_REQUIRED_SAVE,
+  STALE_COMMENTS_MESSAGE,
+} from '../lib/readCache';
+import {
+  isConnectionRequiredMessage,
+  toMutationError,
+} from '../lib/userFacingError';
 import { useAuthStore } from '../store/authStore';
 import { useBlocksStore } from '../store/blocksStore';
 import { useCommentsStore } from '../store/commentsStore';
@@ -75,7 +81,12 @@ export default function SpotCommentsScreen() {
   }, [fetchComments, session?.access_token, spotId]);
 
   const contentError = useMemo(() => getCommentContentError(draft), [draft]);
-  const canSubmit = contentError === null && !submitting;
+  const commentsReadOnly =
+    Boolean(error) &&
+    comments.length > 0 &&
+    isConnectionRequiredMessage(error);
+  const canSubmit =
+    contentError === null && !submitting && !commentsReadOnly;
   const closedBottomPadding = Math.max(insets.bottom, 12);
 
   const requireAuth = (): boolean => {
@@ -148,6 +159,10 @@ export default function SpotCommentsScreen() {
 
   const handleSubmit = async () => {
     if (!requireAuth()) {
+      return;
+    }
+    if (commentsReadOnly) {
+      setSubmitError(CONNECTION_REQUIRED_SAVE);
       return;
     }
     if (!canSubmit || !spotId) {
@@ -378,13 +393,26 @@ export default function SpotCommentsScreen() {
             </View>
           ) : null}
 
+          {commentsReadOnly ? (
+            <Text
+              accessibilityRole="text"
+              className="mb-2 font-outfit-medium text-sm text-muted-strong"
+            >
+              {CONNECTION_REQUIRED_SAVE} You can still read cached comments.
+            </Text>
+          ) : null}
+
           <View className="flex-row items-end">
             <View className="min-h-12 min-w-0 flex-1 rounded-2xl border border-border-soft bg-field px-4 py-3">
               <TextInput
                 ref={inputRef}
             className="max-h-40 w-full p-0 font-outfit-medium text-base text-ink"
                 placeholder={
-                  replyTo ? 'Write a reply…' : 'Add a comment…'
+                  commentsReadOnly
+                    ? 'Comments are read-only offline'
+                    : replyTo
+                      ? 'Write a reply…'
+                      : 'Add a comment…'
                 }
                 placeholderTextColor={colors.muted}
                 accessibilityLabel={replyTo ? 'Reply' : 'Comment'}
@@ -397,8 +425,13 @@ export default function SpotCommentsScreen() {
                 }}
                 maxLength={COMMENT_CONTENT_MAX}
                 multiline
-                editable={!submitting}
+                editable={!submitting && !commentsReadOnly}
                 onFocus={() => {
+                  if (commentsReadOnly) {
+                    inputRef.current?.blur();
+                    setSubmitError(CONNECTION_REQUIRED_SAVE);
+                    return;
+                  }
                   if (!session?.access_token) {
                     inputRef.current?.blur();
                     setShowLoginRequired(true);

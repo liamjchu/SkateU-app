@@ -36,7 +36,7 @@ If a spot is gone, private, or a duplicate, use Request Removal instead of start
 
 Add spots you have skated or can describe honestly. Use a clear name, a useful description, and photos that show the spot.
 
-Spots you post are public. SkateU may feature them, including photos, on our Instagram, TikTok, and YouTube.
+Spots you post are public. SkateU may feature them, including photos, on our Instagram and YouTube.
 
 Do not upload photos you do not have the right to share.
 

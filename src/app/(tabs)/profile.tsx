@@ -6,6 +6,7 @@ import {
     ActivityIndicator,
     Alert,
     Image,
+    InteractionManager,
     ScrollView,
     Text,
     View
@@ -289,22 +290,43 @@ export default function ProfileScreen() {
       recoverStaleSubmittingDrafts();
       const accessToken = session?.access_token;
       const userId = user?.id;
+
+      // Critical path only — keep the tab switch responsive.
       if (accessToken) {
         fetchMySpots(accessToken);
-        fetchLikedSpots(accessToken);
       }
-      if (userId) {
-        if (accessToken) {
-          void fetchProfile(userId, accessToken);
+      if (userId && accessToken) {
+        void fetchProfile(userId, accessToken);
+      }
+
+      let cancelled = false;
+      const deferred = InteractionManager.runAfterInteractions(() => {
+        if (cancelled) {
+          return;
         }
-        void refreshAchievements();
-        void fetchPublicProfileView(userId, accessToken).then((view) => {
-          setFollowerCount(view.followerCount);
-          setFollowingCount(view.followingCount);
-        }).catch(() => {
-          // Keep last known counts if the network call fails.
-        });
-      }
+        if (accessToken) {
+          fetchLikedSpots(accessToken);
+        }
+        if (userId) {
+          void refreshAchievements();
+          void fetchPublicProfileView(userId, accessToken)
+            .then((view) => {
+              if (cancelled) {
+                return;
+              }
+              setFollowerCount(view.followerCount);
+              setFollowingCount(view.followingCount);
+            })
+            .catch(() => {
+              // Keep last known counts if the network call fails.
+            });
+        }
+      });
+
+      return () => {
+        cancelled = true;
+        deferred.cancel();
+      };
     }, [
       fetchLikedSpots,
       fetchMySpots,
@@ -465,12 +487,7 @@ export default function ProfileScreen() {
   };
 
   const handleSpotPress = (spot: Spot) => {
-    if (!openSpotOnMap(router, spot)) {
-      Alert.alert(
-        'Campus map unavailable',
-        'This spot is not tied to a campus, so there is no map to open.'
-      );
-    }
+    openSpotOnMap(router, spot);
   };
 
   const handleUnlike = async (spot: Spot) => {

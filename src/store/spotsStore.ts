@@ -5,6 +5,19 @@ import { getApiUrl } from '../lib/api';
 import { getClientStorage } from '../lib/clientStorage';
 import { HOME_SPOTS_PAGE_SIZE } from '../lib/homeFeed';
 import {
+  boundsQueryString,
+  type MapViewportBounds,
+} from '../lib/mapSpotsBounds';
+import {
+  boundsContainPoint,
+  LAST_MAP_VIEWPORT_CACHE_KEY,
+  parseCachedMapSpotsBySchool,
+  pickCachedMapSpots,
+  seedSpotsForSchool,
+  upsertCachedMapSpotsBySchool,
+  type CachedMapSpotsBySchool,
+} from '../lib/mapSpotsCache';
+import {
   capNewest,
   parseSchoolFilter,
   parseSpots,
@@ -13,6 +26,7 @@ import {
 } from '../lib/readCache';
 import { prepareSpotUploadImages } from '../lib/prepareUploadImage';
 import { buildImageOrder } from '../lib/spotMedia';
+import { isRecentFeedEligibleSpot } from '../lib/spotKind';
 import {
   isSpotSubmissionCancelledError,
   SPOT_SUBMISSION_TIMEOUT_MS,
@@ -20,7 +34,12 @@ import {
 } from '../lib/spotSubmission';
 import { sanitizeErrorMessage } from '../lib/userFacingError';
 import type { SchoolTypeFilter } from '../types/school';
-import type { NewSpotInput, Spot, UpdateSpotInput } from '../types/spot';
+import type {
+  NewSpotInput,
+  Spot,
+  SpotImageAsset,
+  UpdateSpotInput,
+} from '../types/spot';
 import type {
   SpotRemovalReason,
   SpotRemovalRequest,
@@ -33,6 +52,12 @@ type SpotsState = {
   error: string | null;
   schoolId: string | null;
   spotsFetchedAt: string | null;
+  /** Last map viewport used for `fetchSpots`. Null until the first area search. */
+  mapBounds: MapViewportBounds | null;
+  /** Persisted last few campus/viewport pin sets for offline map viewing. */
+  cachedMapSpotsBySchool: CachedMapSpotsBySchool;
+  /** True when current `spots` were restored from cache (not a live fetch). */
+  spotsFromCache: boolean;
   hasHydrated: boolean;
   sessionUserId: string | null;
   // The signed-in user's own spots (across all schools), for the profile page.
@@ -51,7 +76,24 @@ type SpotsState = {
   setHasHydrated: (hasHydrated: boolean) => void;
   setSessionUserId: (userId: string | null) => void;
   setRecentFeed: (filter: SchoolTypeFilter, spots: Spot[]) => void;
-  fetchSpots: (accessToken?: string) => Promise<void>;
+  /**
+   * Restore map pins from the school/viewport cache (and optionally seed from
+   * my/liked/recent spots). Returns true when pins were applied.
+   */
+  restoreCachedMapSpots: (options?: {
+    schoolId?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+  }) => boolean;
+  fetchSpots: (
+    bounds: MapViewportBounds,
+    accessToken?: string,
+    options?: {
+      cacheSchoolId?: string | null;
+      /** Unpadded camera viewport stored as `mapBounds` (query may be padded). */
+      displayBounds?: MapViewportBounds;
+    }
+  ) => Promise<void>;
   addSpot: (
     input: NewSpotInput,
     accessToken: string,
@@ -67,6 +109,11 @@ type SpotsState = {
   updateSpot: (
     id: string,
     input: UpdateSpotInput,
+    accessToken: string
+  ) => Promise<Spot>;
+  contributeSkateparkPhotos: (
+    id: string,
+    images: SpotImageAsset[],
     accessToken: string
   ) => Promise<Spot>;
   deleteSpot: (id: string, accessToken: string) => Promise<void>;
@@ -635,6 +682,9 @@ export const useSpotsStore = create<SpotsState>()(
   error: null,
   schoolId: null,
   spotsFetchedAt: null,
+  mapBounds: null,
+  cachedMapSpotsBySchool: {},
+  spotsFromCache: false,
   hasHydrated: false,
   sessionUserId: null,
   mySpots: [],
@@ -701,25 +751,79 @@ export const useSpotsStore = create<SpotsState>()(
     }));
   },
   setRecentFeed: (filter, spots) => {
-    set({ recentSpots: spots, recentFilter: filter });
+    set({
+      recentSpots: spots.filter(isRecentFeedEligibleSpot),
+      recentFilter: filter,
+    });
   },
 
-  fetchSpots: async (accessToken?: string) => {
+  restoreCachedMapSpots: (options) => {
+    const state = get();
+    const schoolId = options?.schoolId ?? null;
+    const picked = pickCachedMapSpots(state.cachedMapSpotsBySchool, {
+      schoolId,
+      latitude: options?.latitude,
+      longitude: options?.longitude,
+    });
+
+    let spots = picked?.entry.spots ?? [];
+    let bounds = picked?.entry.bounds ?? null;
+    let fetchedAt = picked?.entry.fetchedAt ?? null;
+
+    if (spots.length === 0 && schoolId) {
+      spots = seedSpotsForSchool(schoolId, [
+        state.mySpots,
+        state.likedSpots,
+        state.recentSpots,
+      ]);
+      if (spots.length > 0) {
+        fetchedAt = new Date().toISOString();
+      }
+    }
+
+    if (spots.length === 0 && !bounds && !fetchedAt) {
+      return false;
+    }
+
+    set({
+      spots,
+      schoolId: schoolId ?? ALL_SPOTS_SCOPE,
+      mapBounds: bounds ?? state.mapBounds,
+      spotsFetchedAt: fetchedAt ?? state.spotsFetchedAt,
+      spotsFromCache: true,
+      loading: false,
+    });
+    return true;
+  },
+
+  fetchSpots: async (
+    bounds: MapViewportBounds,
+    accessToken?: string,
+    options?: {
+      cacheSchoolId?: string | null;
+      displayBounds?: MapViewportBounds;
+    }
+  ) => {
     const requestVersion = ++spotsRequestVersion;
     const mutationVersion = spotLikeMutationVersion;
-    const hasCache = get().spotsFetchedAt !== null;
+    const hasCache =
+      get().spotsFetchedAt !== null && get().mapBounds !== null;
+    const storedBounds = options?.displayBounds ?? bounds;
 
     if (requestVersion === spotsRequestVersion) {
       set({ loading: !hasCache, error: null });
     }
 
     try {
-      const response = await fetchGetWithRetry(getApiUrl('/api/spots'), {
-        method: 'GET',
-        headers: accessToken
-          ? { Authorization: `Bearer ${accessToken}` }
-          : undefined,
-      });
+      const response = await fetchGetWithRetry(
+        getApiUrl(`/api/spots?${boundsQueryString(bounds)}`),
+        {
+          method: 'GET',
+          headers: accessToken
+            ? { Authorization: `Bearer ${accessToken}` }
+            : undefined,
+        }
+      );
 
       if (!response.ok) {
         throw new Error(await readErrorMessage(response));
@@ -737,14 +841,42 @@ export const useSpotsStore = create<SpotsState>()(
         return;
       }
 
+      // Clip to the query box so a regressing API that returns the world
+      // list cannot paint every pin after Search this area.
+      const nextSpots = (data.spots ?? []).filter((spot) =>
+        boundsContainPoint(bounds, spot.latitude, spot.longitude)
+      );
+      const fetchedAt = new Date().toISOString();
+      const cacheSchoolId =
+        typeof options?.cacheSchoolId === 'string' &&
+        options.cacheSchoolId.length > 0
+          ? options.cacheSchoolId
+          : LAST_MAP_VIEWPORT_CACHE_KEY;
+      const cacheEntry = {
+        spots: nextSpots,
+        fetchedAt,
+        bounds: storedBounds,
+      };
+
       // An empty result is a success, not an error (Req 9.5).
-      set({
-        spots: data.spots ?? [],
+      set((state) => ({
+        spots: nextSpots,
         schoolId: ALL_SPOTS_SCOPE,
-        spotsFetchedAt: new Date().toISOString(),
+        mapBounds: storedBounds,
+        spotsFetchedAt: fetchedAt,
+        spotsFromCache: false,
         loading: false,
         error: null,
-      });
+        cachedMapSpotsBySchool: upsertCachedMapSpotsBySchool(
+          upsertCachedMapSpotsBySchool(
+            state.cachedMapSpotsBySchool,
+            LAST_MAP_VIEWPORT_CACHE_KEY,
+            cacheEntry
+          ),
+          cacheSchoolId,
+          cacheEntry
+        ),
+      }));
     } catch (error) {
       // On failure/timeout keep the prior spots and clear loading (Req 9.4).
       if (
@@ -756,6 +888,14 @@ export const useSpotsStore = create<SpotsState>()(
         }
         return;
       }
+
+      const state = get();
+      if (state.spots.length === 0) {
+        get().restoreCachedMapSpots({
+          schoolId: options?.cacheSchoolId,
+        });
+      }
+
       set({ loading: false, error: toFetchErrorMessage(error) });
     }
   },
@@ -766,13 +906,21 @@ export const useSpotsStore = create<SpotsState>()(
     options?: { signal?: AbortSignal }
   ) => {
     const form = new FormData();
-    form.append('schoolId', input.schoolId);
+    if (input.schoolId) {
+      form.append('schoolId', input.schoolId);
+    }
     form.append('name', input.name);
     form.append('description', input.description);
     form.append('latitude', String(input.latitude));
     form.append('longitude', String(input.longitude));
+    if (input.city) {
+      form.append('city', input.city);
+    }
     if (input.state) {
       form.append('state', input.state);
+    }
+    if (input.country) {
+      form.append('country', input.country);
     }
 
     for (const image of input.images) {
@@ -1037,6 +1185,75 @@ export const useSpotsStore = create<SpotsState>()(
     }
   },
 
+  contributeSkateparkPhotos: async (
+    id: string,
+    images: SpotImageAsset[],
+    accessToken: string
+  ) => {
+    set((state) => ({
+      reviewingSpotIds: state.reviewingSpotIds.includes(id)
+        ? state.reviewingSpotIds
+        : [...state.reviewingSpotIds, id],
+    }));
+
+    try {
+      const form = new FormData();
+      for (const image of images) {
+        const prepared = await prepareSpotUploadImages(image.uri);
+        appendFilePart(form, 'image', {
+          uri: prepared.full.uri,
+          name: prepared.full.fileName ?? 'spot.jpg',
+          type: prepared.full.mimeType ?? 'image/jpeg',
+        });
+        appendFilePart(form, 'imageThumb', {
+          uri: prepared.thumb.uri,
+          name: prepared.thumb.fileName ?? 'spot.thumb.jpg',
+          type: prepared.thumb.mimeType ?? 'image/jpeg',
+        });
+      }
+
+      const response = await fetchMutationWithTimeout(
+        getApiUrl(`/api/spots/contribute-photos?id=${encodeURIComponent(id)}`),
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: form,
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(await readErrorMessage(response));
+      }
+
+      const data = (await response.json()) as { spot?: Spot };
+      if (!data.spot) {
+        throw new Error('The server did not return the updated skatepark.');
+      }
+
+      const updated = data.spot;
+      captureAnalyticsEvent('skatepark_photos_contributed', {
+        spot_id: updated.id,
+        ...(updated.schoolId ? { school_id: updated.schoolId } : {}),
+      });
+
+      set((state) => ({
+        spots: state.spots.map((spot) => (spot.id === id ? updated : spot)),
+        likedSpots: state.likedSpots.map((spot) =>
+          spot.id === id ? { ...updated, likedByUser: spot.likedByUser } : spot
+        ),
+        recentSpots: state.recentSpots.map((spot) =>
+          spot.id === id ? { ...updated, likedByUser: spot.likedByUser } : spot
+        ),
+      }));
+
+      return updated;
+    } finally {
+      set((state) => ({
+        reviewingSpotIds: state.reviewingSpotIds.filter((spotId) => spotId !== id),
+      }));
+    }
+  },
+
   deleteSpot: async (id: string, accessToken: string) => {
     const response = await fetchWithTimeout(
       getApiUrl(`/api/spots?id=${encodeURIComponent(id)}`),
@@ -1216,6 +1433,9 @@ export const useSpotsStore = create<SpotsState>()(
       error: null,
       schoolId: null,
       spotsFetchedAt: null,
+      mapBounds: null,
+      cachedMapSpotsBySchool: {},
+      spotsFromCache: false,
       sessionUserId: null,
       mySpots: [],
       mySpotsOwnerId: null,
@@ -1239,43 +1459,39 @@ export const useSpotsStore = create<SpotsState>()(
         useSpotsStore.getState().setHasHydrated(true);
       },
       partialize: (state) => ({
-        spots: state.spots,
-        schoolId: state.schoolId,
-        spotsFetchedAt: state.spotsFetchedAt,
         mySpots: state.mySpots,
         mySpotsOwnerId: state.mySpotsOwnerId,
         likedSpots: state.likedSpots,
         recentSpots: capNewest(state.recentSpots, HOME_SPOTS_PAGE_SIZE),
         recentFilter: state.recentFilter,
+        cachedMapSpotsBySchool: state.cachedMapSpotsBySchool,
       }),
       merge: (persistedState, currentState) => {
         const persisted = readPersistedRecord(persistedState);
-        const schoolId =
-          typeof persisted.schoolId === 'string' && persisted.schoolId.length > 0
-            ? persisted.schoolId
-            : null;
-        const isGlobalCache = schoolId === ALL_SPOTS_SCOPE;
-        const spotsFetchedAt =
-          typeof persisted.spotsFetchedAt === 'string' &&
-          persisted.spotsFetchedAt.length > 0
-            ? persisted.spotsFetchedAt
-            : null;
         const mySpotsOwnerId =
           typeof persisted.mySpotsOwnerId === 'string' &&
           persisted.mySpotsOwnerId.length > 0
             ? persisted.mySpotsOwnerId
             : null;
+        const cachedMapSpotsBySchool = parseCachedMapSpotsBySchool(
+          persisted.cachedMapSpotsBySchool
+        );
 
         return {
           ...currentState,
-          spots: isGlobalCache ? parseSpots(persisted.spots) : [],
-          schoolId: isGlobalCache ? ALL_SPOTS_SCOPE : null,
-          spotsFetchedAt: isGlobalCache ? spotsFetchedAt : null,
+          // Session pins start empty; map restores from cachedMapSpotsBySchool
+          // only after a real campus focus (not the Brown bootstrap center).
+          spots: [],
+          schoolId: null,
+          spotsFetchedAt: null,
+          mapBounds: null,
+          spotsFromCache: false,
+          cachedMapSpotsBySchool,
           mySpots: parseSpots(persisted.mySpots),
           mySpotsOwnerId,
           likedSpots: parseSpots(persisted.likedSpots),
           recentSpots: capNewest(
-            parseSpots(persisted.recentSpots),
+            parseSpots(persisted.recentSpots).filter(isRecentFeedEligibleSpot),
             HOME_SPOTS_PAGE_SIZE
           ),
           recentFilter: parseSchoolFilter(persisted.recentFilter),

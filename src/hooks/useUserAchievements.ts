@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import {
+  AppState,
+  InteractionManager,
+  type AppStateStatus,
+} from 'react-native';
 import { fetchMyAchievementProgress } from '../lib/achievementsApi';
 import { useAuthStore } from '../store/authStore';
 import type { AchievementProgressPayload } from '../types/achievements';
@@ -49,7 +53,11 @@ export function useUserAchievements(options?: { enabled?: boolean }) {
     if (!enabled) {
       return;
     }
-    void refresh();
+    // Defer so mounting Profile does not compete with the tab transition.
+    const handle = InteractionManager.runAfterInteractions(() => {
+      void refresh();
+    });
+    return () => handle.cancel();
   }, [enabled, refresh]);
 
   useEffect(() => {

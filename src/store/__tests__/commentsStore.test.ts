@@ -51,6 +51,7 @@ function makeSpot(overrides: Partial<Spot> = {}): Spot {
     imageUris: [],
     city: 'Austin',
     state: 'TX',
+    kind: 'street',
     schoolName: 'UT Austin',
     creatorUsername: 'skater_jane',
     creatorAvatarUrl: null,

@@ -2,7 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-import { isSchoolId, MIN_SCHOOL_SEARCH_LENGTH, type CampusSchool } from "../../lib/campus";
+import {
+  formatPlace,
+  isSchoolId,
+  MIN_SCHOOL_SEARCH_LENGTH,
+  type CampusSchool,
+} from "../../lib/campus";
 
 type SearchStatus = "idle" | "loading" | "ready" | "error";
 
@@ -120,7 +125,7 @@ export function SchoolSearch() {
               >
                 <span className="break-words font-bold text-ink">{school.name}</span>
                 <span className="text-sm font-medium text-muted">
-                  {school.city}, {school.state}
+                  {formatPlace(school.city, school.state, school.country)}
                 </span>
               </a>
             </li>
@@ -141,12 +146,18 @@ function readSchools(value: unknown): CampusSchool[] {
       return [];
     }
 
+    const country =
+      typeof item.country === "string" && /^[A-Za-z]{2}$/.test(item.country.trim())
+        ? item.country.trim().toUpperCase()
+        : "US";
+
     return [
       {
         id: item.id,
         name: item.name,
         city: item.city,
         state: item.state,
+        country,
         lat: 0,
         lng: 0,
         numSpots: 0,
@@ -157,7 +168,13 @@ function readSchools(value: unknown): CampusSchool[] {
 
 function isSearchSchool(
   value: unknown
-): value is { id: string; name: string; city: string; state: string } {
+): value is {
+  id: string;
+  name: string;
+  city: string;
+  state: string;
+  country?: string;
+} {
   if (typeof value !== "object" || value === null) {
     return false;
   }

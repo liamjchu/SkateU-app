@@ -144,7 +144,7 @@ export function CampusExplorer({
         <div className="shrink-0 px-5 pb-3 pt-3 md:pt-5">
           <h1 className="break-words text-xl font-bold text-ink">{school.name}</h1>
           <p className="mt-1 text-sm font-medium text-muted-strong">
-            {formatPlace(school.city, school.state)}
+            {formatPlace(school.city, school.state, school.country)}
           </p>
           <p className="mt-1 text-sm font-bold text-ink">{spotCountLabel(visibleSpots.length)}</p>
         </div>

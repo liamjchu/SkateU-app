@@ -3,6 +3,16 @@ import type { Spot } from '../../types/spot';
 import { SpotSubmissionCancelledError } from '../../lib/spotSubmission';
 import { ALL_SPOTS_SCOPE, useSpotsStore } from '../spotsStore';
 
+const TEST_MAP_BOUNDS = {
+  minLat: 30,
+  maxLat: 31,
+  minLng: -98,
+  maxLng: -97,
+};
+
+/** Coordinates inside TEST_MAP_BOUNDS (client clip keeps only these). */
+const IN_BOUNDS_COORDS = { latitude: 30.5, longitude: -97.5 } as const;
+
 // The AsyncStorage native module is unavailable under Jest; use the library's
 // official in-memory mock so we can assert the store never writes to it.
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -66,6 +76,7 @@ const spotArb: fc.Arbitrary<Spot> = fc.record({
   imageUris: fc.array(fc.webUrl()),
   city: fc.string(),
   state: fc.string(),
+  kind: fc.constantFrom('street' as const, 'skatepark' as const),
   schoolName: fc.string(),
   creatorUsername: fc.option(fc.string(), { nil: null }),
   creatorAvatarUrl: fc.option(fc.webUrl(), { nil: null }),
@@ -99,7 +110,7 @@ describe('spotsStore', () => {
             fetchMock.mockRejectedValue(rejectingFetch(failureKind));
           }
 
-          await useSpotsStore.getState().fetchSpots();
+          await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
           const state = useSpotsStore.getState();
           expect(state.error).not.toBeNull();
@@ -117,12 +128,12 @@ describe('spotsStore', () => {
         id: 'spot-1',
         name: 'Ledge',
         description: 'Smooth granite ledge',
-        latitude: 40,
-        longitude: -105,
+        ...IN_BOUNDS_COORDS,
         imageUris: ['https://example.com/a.jpg'],
-        city: 'Boulder',
-        state: 'CO',
-        schoolName: 'CU Boulder',
+        city: 'Austin',
+        state: 'TX',
+        kind: 'street',
+        schoolName: 'UT Austin',
         creatorUsername: 'skater_jane',
         creatorAvatarUrl: null,
         createdAt: '2024-01-01T00:00:00.000Z',
@@ -131,21 +142,50 @@ describe('spotsStore', () => {
     ];
     fetchMock.mockResolvedValue(mockResponse({ spots }));
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     const state = useSpotsStore.getState();
     expect(state.loading).toBe(false);
     expect(state.error).toBeNull();
     expect(state.spots).toEqual(spots);
     expect(state.schoolId).toBe(ALL_SPOTS_SCOPE);
+    expect(state.mapBounds).toEqual(TEST_MAP_BOUNDS);
     expect(String(fetchMock.mock.calls[0][0])).toContain('/api/spots');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('minLat=');
     expect(String(fetchMock.mock.calls[0][0])).not.toContain('schoolId=');
+  });
+
+  it('clips spots outside the query bounds and stores displayBounds', async () => {
+    const inside = makeSpot({ id: 'inside', ...IN_BOUNDS_COORDS });
+    const outside = makeSpot({
+      id: 'outside',
+      latitude: 40,
+      longitude: -105,
+    });
+    const displayBounds = {
+      minLat: 30.1,
+      maxLat: 30.9,
+      minLng: -97.9,
+      maxLng: -97.1,
+    };
+    fetchMock.mockResolvedValue(mockResponse({ spots: [inside, outside] }));
+
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS, undefined, {
+      displayBounds,
+    });
+
+    const state = useSpotsStore.getState();
+    expect(state.spots.map((spot) => spot.id)).toEqual(['inside']);
+    expect(state.mapBounds).toEqual(displayBounds);
+    expect(
+      state.cachedMapSpotsBySchool['__last_viewport__']?.bounds
+    ).toEqual(displayBounds);
   });
 
   it('clears loading when a fetch times out', async () => {
     fetchMock.mockRejectedValue(rejectingFetch('abort'));
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     const state = useSpotsStore.getState();
     expect(state.loading).toBe(false);
@@ -155,7 +195,7 @@ describe('spotsStore', () => {
   it('exposes an empty collection with no error when zero records are returned', async () => {
     fetchMock.mockResolvedValue(mockResponse({ spots: [] }));
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     const state = useSpotsStore.getState();
     expect(state.spots).toEqual([]);
@@ -163,15 +203,22 @@ describe('spotsStore', () => {
     expect(state.loading).toBe(false);
   });
 
-  it('persists map spots after a successful fetch', async () => {
+  it('does not persist map viewport spots after a successful fetch', async () => {
     const setItemSpy = jest.spyOn(AsyncStorage, 'setItem');
 
     fetchMock.mockResolvedValue(mockResponse({ spots: [] }));
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
-    expect(setItemSpy.mock.calls.some(([key]) => key === '@skateu:spots-cache')).toBe(
-      true
+    const cacheWrites = setItemSpy.mock.calls.filter(
+      ([key]) => key === '@skateu:spots-cache'
     );
+    for (const [, value] of cacheWrites) {
+      const parsed = JSON.parse(String(value)) as {
+        state?: { spots?: unknown[]; spotsFetchedAt?: string | null };
+      };
+      expect(parsed.state?.spots).toBeUndefined();
+      expect(parsed.state?.spotsFetchedAt).toBeUndefined();
+    }
     expect(useSpotsStore.getState().spotsFetchedAt).not.toBeNull();
   });
 });
@@ -187,6 +234,7 @@ function makeSpot(overrides: Partial<Spot> = {}): Spot {
     imageUris: [],
     city: 'Austin',
     state: 'TX',
+    kind: 'street',
     schoolName: 'UT Austin',
     creatorUsername: 'skater_jane',
     creatorAvatarUrl: null,
@@ -368,9 +416,11 @@ describe('spotsStore GET retry behaviour', () => {
   it('retries a transient 5xx and then succeeds', async () => {
     fetchMock
       .mockResolvedValueOnce(mockResponse({}, { ok: false, status: 503 }))
-      .mockResolvedValueOnce(mockResponse({ spots: [makeSpot({ id: 'a' })] }));
+      .mockResolvedValueOnce(
+        mockResponse({ spots: [makeSpot({ id: 'a', ...IN_BOUNDS_COORDS })] })
+      );
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     const state = useSpotsStore.getState();
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -383,7 +433,7 @@ describe('spotsStore GET retry behaviour', () => {
       .mockRejectedValueOnce(rejectingFetch('network'))
       .mockResolvedValueOnce(mockResponse({ spots: [] }));
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(useSpotsStore.getState().error).toBeNull();
@@ -394,7 +444,7 @@ describe('spotsStore GET retry behaviour', () => {
       mockResponse({ error: 'bad request' }, { ok: false, status: 400 })
     );
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(useSpotsStore.getState().error).toBe('bad request');
@@ -403,7 +453,7 @@ describe('spotsStore GET retry behaviour', () => {
   it('does not retry a timeout (abort)', async () => {
     fetchMock.mockRejectedValue(rejectingFetch('abort'));
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(useSpotsStore.getState().error).toMatch(/timed out/i);
@@ -412,7 +462,7 @@ describe('spotsStore GET retry behaviour', () => {
   it('gives up after the maximum attempts on a persistent 5xx', async () => {
     fetchMock.mockResolvedValue(mockResponse({}, { ok: false, status: 503 }));
 
-    await useSpotsStore.getState().fetchSpots();
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(useSpotsStore.getState().error).toMatch(/temporarily unavailable/i);
@@ -813,10 +863,16 @@ describe('spotsStore mutations and session', () => {
     expect(useSpotsStore.getState().sessionUserId).toBeNull();
   });
 
-  it('merges persisted global map spots and skips old campus caches', () => {
+  it('persists school map pin caches without restoring session spots on merge', () => {
     const merge = useSpotsStore.persist.getOptions().merge;
     expect(merge).toBeDefined();
     const persistedSpot = makeSpot({ id: 'cached', schoolId: 'school-1' });
+    const bounds = {
+      minLat: 39,
+      maxLat: 41,
+      minLng: -106,
+      maxLng: -104,
+    };
     const campusCache = merge!(
       {
         spots: [persistedSpot],
@@ -827,12 +883,30 @@ describe('spotsStore mutations and session', () => {
         likedSpots: [persistedSpot],
         recentSpots: [persistedSpot],
         recentFilter: 'college',
+        cachedMapSpotsBySchool: {
+          'school-1': {
+            spots: [persistedSpot],
+            fetchedAt: '2026-08-25T00:00:00.000Z',
+            bounds,
+          },
+          __last_viewport__: {
+            spots: [persistedSpot],
+            fetchedAt: '2026-08-25T00:00:00.000Z',
+            bounds,
+          },
+        },
       },
       useSpotsStore.getState()
     );
     expect(campusCache.schoolId).toBeNull();
     expect(campusCache.spots).toEqual([]);
     expect(campusCache.spotsFetchedAt).toBeNull();
+    // mapBounds stays null until a real campus focus restores or Search runs —
+    // hydrating last-viewport bounds alone left Brown pins on the bootstrap map.
+    expect(campusCache.mapBounds).toBeNull();
+    expect(campusCache.cachedMapSpotsBySchool['school-1']?.spots[0]?.id).toBe(
+      'cached'
+    );
     expect(campusCache.mySpots[0]?.id).toBe('cached');
     expect(campusCache.recentFilter).toBe('college');
 
@@ -844,13 +918,52 @@ describe('spotsStore mutations and session', () => {
       },
       useSpotsStore.getState()
     );
-    expect(globalCache.schoolId).toBe(ALL_SPOTS_SCOPE);
-    expect(globalCache.spots[0]?.id).toBe('cached');
-    expect(globalCache.spotsFetchedAt).toBe('2026-08-25T00:00:00.000Z');
+    expect(globalCache.schoolId).toBeNull();
+    expect(globalCache.spots).toEqual([]);
+    expect(globalCache.spotsFetchedAt).toBeNull();
 
     expect(merge!({ schoolId: '' }, useSpotsStore.getState()).schoolId).toBeNull();
     useSpotsStore.getState().setHasHydrated(true);
     expect(useSpotsStore.getState().hasHydrated).toBe(true);
+  });
+
+  it('caches map spots by school and restores them offline', async () => {
+    fetchMock.mockResolvedValue(
+      mockResponse({
+        spots: [
+          makeSpot({ id: 'live', schoolId: 'school-1', ...IN_BOUNDS_COORDS }),
+        ],
+      })
+    );
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS, undefined, {
+      cacheSchoolId: 'school-1',
+    });
+    expect(
+      useSpotsStore.getState().cachedMapSpotsBySchool['school-1']?.spots[0]?.id
+    ).toBe('live');
+    expect(useSpotsStore.getState().spotsFromCache).toBe(false);
+
+    useSpotsStore.setState({
+      spots: [],
+      spotsFetchedAt: null,
+      mapBounds: null,
+      spotsFromCache: false,
+    });
+    expect(
+      useSpotsStore.getState().restoreCachedMapSpots({ schoolId: 'school-1' })
+    ).toBe(true);
+    expect(useSpotsStore.getState().spots[0]?.id).toBe('live');
+    expect(useSpotsStore.getState().spotsFromCache).toBe(true);
+
+    fetchMock.mockReset();
+    fetchMock.mockRejectedValue(new Error('network request failed'));
+    useSpotsStore.setState({ spots: [], spotsFromCache: false });
+    await useSpotsStore.getState().fetchSpots(TEST_MAP_BOUNDS, undefined, {
+      cacheSchoolId: 'school-1',
+    });
+    expect(useSpotsStore.getState().spots[0]?.id).toBe('live');
+    expect(useSpotsStore.getState().spotsFromCache).toBe(true);
+    expect(useSpotsStore.getState().error).toBeTruthy();
   });
 
   it('returns false when no removal request exists', async () => {

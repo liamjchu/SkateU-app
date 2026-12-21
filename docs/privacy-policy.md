@@ -125,7 +125,7 @@ We use this information to:
 - Email our team when a spot needs review, when a comment is reported, and when you send Help & Support
 - Diagnose crashes and keep the app running
 - Understand how people use SkateU so we can improve it
-- Feature public spots, photos, descriptions, campus names, and usernames on SkateU’s Instagram, TikTok, and YouTube
+- Feature public spots, photos, descriptions, campus names, and usernames on SkateU’s Instagram and YouTube
 - Operate, secure, and improve SkateU
 - Communicate with you when you contact us
 - Send confirmation or related messages if you requested Android beta access on the website
@@ -149,7 +149,7 @@ We do this to help keep SkateU usable for a campus community. Help & Support mes
 We share information in these limited ways:
 
 - **Public in the app.** Usernames, profile photos, profile bios, spots, photos, comments, like counts, follower and following counts, XP rank, and school information are visible to people using SkateU, including people who are not signed in. Your 13+ confirmation, Terms acceptance, email, saved-school list, push token, and notification preferences are not public.
-- **SkateU social accounts.** We may post public spots, photos, descriptions, campus names, and usernames on Instagram, TikTok, and YouTube. Those platforms receive whatever we post and have their own terms. This is featuring content you already made public in the app. It is not selling your information and it is not advertising targeting.
+- **SkateU social accounts.** We may post public spots, photos, descriptions, campus names, and usernames on Instagram and YouTube. Those platforms receive whatever we post and have their own terms. This is featuring content you already made public in the app. It is not selling your information and it is not advertising targeting.
 - **Service providers.** We use companies that help us run SkateU. They receive information needed to provide their service:
   - Supabase, for accounts, database storage, and photo storage
   - Google, if you sign in with Google or if we add your confirmed website email to a Google Play closed test

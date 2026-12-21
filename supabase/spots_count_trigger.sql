@@ -27,26 +27,34 @@ set search_path = ''        -- hardening: no mutable search_path
 as $$
 begin
   if (tg_op = 'INSERT') then
-    update public.schools
-      set numspots = numspots + 1
-      where id = new.school_id;
+    if new.school_id is not null then
+      update public.schools
+        set numspots = numspots + 1
+        where id = new.school_id;
+    end if;
     return new;
 
   elsif (tg_op = 'DELETE') then
-    update public.schools
-      set numspots = greatest(numspots - 1, 0)
-      where id = old.school_id;
+    if old.school_id is not null then
+      update public.schools
+        set numspots = greatest(numspots - 1, 0)
+        where id = old.school_id;
+    end if;
     return old;
 
   elsif (tg_op = 'UPDATE') then
     -- Only react when a spot is reassigned to a different school.
     if new.school_id is distinct from old.school_id then
-      update public.schools
-        set numspots = greatest(numspots - 1, 0)
-        where id = old.school_id;
-      update public.schools
-        set numspots = numspots + 1
-        where id = new.school_id;
+      if old.school_id is not null then
+        update public.schools
+          set numspots = greatest(numspots - 1, 0)
+          where id = old.school_id;
+      end if;
+      if new.school_id is not null then
+        update public.schools
+          set numspots = numspots + 1
+          where id = new.school_id;
+      end if;
     end if;
     return new;
   end if;

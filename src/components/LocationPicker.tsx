@@ -21,13 +21,15 @@ import {
     CLEAR_USER_LOCATION_JAVASCRIPT,
 } from '../lib/leafletUserLocation';
 import { buildLocationPickerHtml } from '../lib/locationPickerMap';
+import { MAP_TILES_UNAVAILABLE_GPS } from '../lib/readCache';
 import { MAP_WEBVIEW_BASE_URL } from '../lib/openFreeMap';
 import type { MapLayer } from '../store/mapViewStore';
 import FeedbackPressable from './FeedbackPressable';
 import MapCompassButton from './MapCompassButton';
 
 export type LayerType = MapLayer;
-export type LocationPickerStatus = 'loading' | 'ready' | 'error';
+/** `degraded` = tiles failed; pin still tracks GPS / last known coords. */
+export type LocationPickerStatus = 'loading' | 'ready' | 'degraded' | 'error';
 
 type LocationPickerWebViewMessage =
   | { type: 'WEBVIEW_READY' }
@@ -72,14 +74,17 @@ export default function LocationPicker({
   const mapLayerRef = useRef<LayerType>(initialLayer);
   const [mapLayer, setMapLayer] = useState<LayerType>(initialLayer);
   const [webViewAttempt, setWebViewAttempt] = useState(0);
-  const [mapStatus, setMapStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [mapStatus, setMapStatus] =
+    useState<LocationPickerStatus>('loading');
   const [mapError, setMapError] = useState('');
   const [mapBearing, setMapBearing] = useState(0);
+  const locationTracking =
+    isFocused && (mapStatus === 'ready' || mapStatus === 'degraded');
   const {
     coords: userLocation,
     status: userLocationStatus,
     requestPermission: requestUserLocationPermission,
-  } = useUserLocation(isFocused && mapStatus === 'ready');
+  } = useUserLocation(locationTracking);
 
   const initialRef = useRef({
     latitude: initialLatitude,
@@ -94,10 +99,19 @@ export default function LocationPicker({
     useState<number>(initialLongitude);
 
   useEffect(() => {
-    if (mapStatus === 'ready') {
+    if (mapStatus === 'ready' || mapStatus === 'degraded') {
       onLocationChange(selectedLatitude, selectedLongitude);
     }
   }, [mapStatus, onLocationChange, selectedLatitude, selectedLongitude]);
+
+  // In degraded mode, keep the pin on GPS when the user grants location.
+  useEffect(() => {
+    if (mapStatus !== 'degraded' || !userLocation) {
+      return;
+    }
+    setSelectedLatitude(userLocation.latitude);
+    setSelectedLongitude(userLocation.longitude);
+  }, [mapStatus, userLocation]);
 
   useEffect(() => {
     onStatusChange?.(mapStatus, mapError);
@@ -122,16 +136,33 @@ export default function LocationPicker({
     );
   }, [mapStatus, userLocation]);
 
+  const enterDegradedMode = useCallback((message?: string) => {
+    setMapStatus('degraded');
+    setMapError(message && message.length > 0 ? message : MAP_TILES_UNAVAILABLE_GPS);
+  }, []);
+
   const handleGoToMyLocation = useCallback(() => {
     void goToMyLocation({
       status: userLocationStatus,
       hasCoords: Boolean(userLocation),
       requestPermission: requestUserLocationPermission,
       onGoToLocation: () => {
+        if (mapStatus === 'degraded') {
+          if (userLocation) {
+            setSelectedLatitude(userLocation.latitude);
+            setSelectedLongitude(userLocation.longitude);
+          }
+          return;
+        }
         webViewRef.current?.injectJavaScript(buildGoToUserLocationJavascript());
       },
     });
-  }, [requestUserLocationPermission, userLocation, userLocationStatus]);
+  }, [
+    mapStatus,
+    requestUserLocationPermission,
+    userLocation,
+    userLocationStatus,
+  ]);
 
   const html = useMemo(
     () => buildLocationPickerHtml(initialRef.current),
@@ -149,12 +180,11 @@ export default function LocationPicker({
     }
 
     const timeout = setTimeout(() => {
-      setMapStatus('error');
-      setMapError('The location map took too long to load.');
+      enterDegradedMode('The location map took too long to load.');
     }, 12_000);
 
     return () => clearTimeout(timeout);
-  }, [mapStatus, webViewAttempt]);
+  }, [enterDegradedMode, mapStatus, webViewAttempt]);
 
   const handleMessage = (event: WebViewMessageEvent) => {
     try {
@@ -173,11 +203,10 @@ export default function LocationPicker({
       }
 
       if (data.type === 'CONSOLE_ERROR') {
-        setMapStatus('error');
-        setMapError(
+        enterDegradedMode(
           typeof data.message === 'string' && data.message.length > 0
             ? data.message
-            : 'The location map could not be loaded.'
+            : MAP_TILES_UNAVAILABLE_GPS
         );
       }
 
@@ -237,6 +266,8 @@ export default function LocationPicker({
           javaScriptEnabled
           domStorageEnabled
           mixedContentMode="always"
+          androidLayerType="hardware"
+          setSupportMultipleWindows={false}
           onContentProcessDidTerminate={retryMap}
           onRenderProcessGone={retryMap}
           onLoadStart={() => {
@@ -244,18 +275,16 @@ export default function LocationPicker({
             setMapError('');
           }}
           onError={() => {
-            setMapStatus('error');
-            setMapError('The location map could not be loaded.');
+            enterDegradedMode(MAP_TILES_UNAVAILABLE_GPS);
           }}
           onHttpError={() => {
-            setMapStatus('error');
-            setMapError('The location map could not be loaded.');
+            enterDegradedMode(MAP_TILES_UNAVAILABLE_GPS);
           }}
           onMessage={handleMessage}
           style={{ flex: 1, backgroundColor: colors.brand }}
         />
 
-        {mapStatus !== 'ready' ? (
+        {mapStatus === 'loading' || mapStatus === 'error' ? (
           <View
             className="absolute inset-0 items-center justify-center bg-brand/90 px-6"
             accessibilityLabel={`Location map unavailable. ${mapError || 'Check your connection and try again.'}`}
@@ -287,36 +316,86 @@ export default function LocationPicker({
             )}
           </View>
         ) : null}
-        {mapStatus === 'ready' ? (
+        {mapStatus === 'degraded' ? (
+          <View
+            className="absolute inset-0 items-center justify-center bg-brand px-6"
+            accessibilityLabel={MAP_TILES_UNAVAILABLE_GPS}
+          >
+            <Text className="text-center font-outfit-bold text-base text-white">
+              {MAP_TILES_UNAVAILABLE_GPS}
+            </Text>
+            <Text className="mt-2 text-center font-outfit-medium text-sm text-white/80">
+              Your pin uses GPS or the last map position. You can still save a
+              draft.
+            </Text>
+            <Text className="mt-3 text-center font-outfit-medium text-xs text-white/70">
+              {selectedLatitude.toFixed(5)}, {selectedLongitude.toFixed(5)}
+            </Text>
+            <View className="mt-4 flex-row items-center gap-3">
+              <FeedbackPressable
+                haptic="light"
+                onPress={handleGoToMyLocation}
+                className="rounded-xl bg-white px-4 py-2.5"
+                accessibilityRole="button"
+                accessibilityLabel="Use my GPS location"
+                accessibilityState={{
+                  busy:
+                    userLocationStatus === 'requesting' && userLocation == null,
+                }}
+              >
+                {userLocationStatus === 'requesting' && userLocation == null ? (
+                  <ActivityIndicator color={colors.brand} />
+                ) : (
+                  <Text className="font-outfit-bold text-sm text-brand">
+                    Use GPS
+                  </Text>
+                )}
+              </FeedbackPressable>
+              <FeedbackPressable
+                onPress={retryMap}
+                className="rounded-xl bg-accent px-4 py-2.5"
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading location map"
+              >
+                <Text className="font-outfit-bold text-sm text-brand">Retry map</Text>
+              </FeedbackPressable>
+            </View>
+          </View>
+        ) : null}
+        {mapStatus === 'ready' || mapStatus === 'degraded' ? (
           <View className="absolute left-3 top-3 z-10 gap-2">
-            <MapCompassButton
-              size="sm"
-              bearing={mapBearing}
-              onPress={() => {
-                webViewRef.current?.injectJavaScript(
-                  `if (window.resetMapNorth) { window.resetMapNorth(); } true;`
-                );
-              }}
-            />
-            <FeedbackPressable
-              haptic="light"
-              onPress={handleGoToMyLocation}
-              className="h-11 w-11 items-center justify-center rounded-full bg-white"
-              style={styles.mapControl}
-              accessibilityRole="button"
-              accessibilityLabel="Go to my location"
-              accessibilityHint="Moves the pin to your current location"
-              accessibilityState={{
-                busy:
-                  userLocationStatus === 'requesting' && userLocation == null,
-              }}
-            >
-              {userLocationStatus === 'requesting' && userLocation == null ? (
-                <ActivityIndicator color={colors.brand} />
-              ) : (
-                <Ionicons name="locate" size={20} color={colors.brand} />
-              )}
-            </FeedbackPressable>
+            {mapStatus === 'ready' ? (
+              <MapCompassButton
+                size="sm"
+                bearing={mapBearing}
+                onPress={() => {
+                  webViewRef.current?.injectJavaScript(
+                    `if (window.resetMapNorth) { window.resetMapNorth(); } true;`
+                  );
+                }}
+              />
+            ) : null}
+            {mapStatus === 'ready' ? (
+              <FeedbackPressable
+                haptic="light"
+                onPress={handleGoToMyLocation}
+                className="h-11 w-11 items-center justify-center rounded-full bg-white"
+                style={styles.mapControl}
+                accessibilityRole="button"
+                accessibilityLabel="Go to my location"
+                accessibilityHint="Moves the pin to your current location"
+                accessibilityState={{
+                  busy:
+                    userLocationStatus === 'requesting' && userLocation == null,
+                }}
+              >
+                {userLocationStatus === 'requesting' && userLocation == null ? (
+                  <ActivityIndicator color={colors.brand} />
+                ) : (
+                  <Ionicons name="locate" size={20} color={colors.brand} />
+                )}
+              </FeedbackPressable>
+            ) : null}
           </View>
         ) : null}
         {mapStatus === 'ready' ? (

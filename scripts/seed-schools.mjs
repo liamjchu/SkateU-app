@@ -6,6 +6,7 @@ const DEFAULT_CSV_PATH = 'all_us_schools.csv';
 const DEFAULT_BATCH_SIZE = 1000;
 const REQUIRED_COLUMNS = ['name', 'city', 'state', 'latitude', 'longitude', 'type'];
 const VALID_TYPES = new Set(['k12_public', 'k12_private', 'higher_ed']);
+const COUNTRY_RE = /^[A-Z]{2}$/;
 
 const args = parseArgs(process.argv.slice(2));
 const csvPath = args.csv ?? DEFAULT_CSV_PATH;
@@ -40,7 +41,7 @@ for await (const row of readCsv(csvPath)) {
   if (batch.length >= batchSize) {
     await insertBatch(batch);
     insertedCount += batch.length;
-    console.log(`Inserted ${insertedCount.toLocaleString()} schools...`);
+    console.log(`Upserted ${insertedCount.toLocaleString()} schools...`);
     batch = [];
   }
 }
@@ -51,7 +52,7 @@ if (batch.length > 0) {
 }
 
 console.log(
-  `Done. Inserted ${insertedCount.toLocaleString()} schools. Skipped ${skippedCount.toLocaleString()} invalid rows.`
+  `Done. Upserted ${insertedCount.toLocaleString()} schools. Skipped ${skippedCount.toLocaleString()} invalid rows.`
 );
 
 function parseArgs(values) {
@@ -149,15 +150,24 @@ function parseCsvLine(line) {
 function mapRowToSchool(row) {
   const name = row.name?.trim();
   const city = row.city?.trim();
-  const state = row.state?.trim().toUpperCase();
+  const stateRaw = row.state?.trim() ?? '';
+  const countryRaw = (row.country?.trim() || 'US').toUpperCase();
   const latitude = Number(row.latitude);
   const longitude = Number(row.longitude);
   const type = row.type?.trim();
+  const externalKey = row.external_key?.trim() || null;
+
+  // US rows keep 2-letter state codes uppercased; international may be empty
+  // or a longer admin region name.
+  const state =
+    countryRaw === 'US' ? stateRaw.toUpperCase() : stateRaw.slice(0, 100);
 
   if (
     !name ||
     !city ||
-    !state ||
+    state === undefined ||
+    state.length > 100 ||
+    !COUNTRY_RE.test(countryRaw) ||
     !VALID_TYPES.has(type) ||
     !Number.isFinite(latitude) ||
     !Number.isFinite(longitude)
@@ -165,18 +175,87 @@ function mapRowToSchool(row) {
     return null;
   }
 
-  return {
+  // Legacy US CSV rows without coordinates validation already covered above.
+  // Require a non-empty state only for US (NCES/IPEDS always provide one).
+  if (countryRaw === 'US' && state.length !== 2) {
+    return null;
+  }
+
+  const school = {
     name,
     city,
     state,
+    country: countryRaw,
     latitude,
     longitude,
     numspots: 0,
     type,
   };
+
+  if (externalKey) {
+    school.external_key = externalKey;
+  }
+
+  return school;
 }
 
 async function insertBatch(rows) {
+  const withKeys = rows.filter((row) => row.external_key);
+  const withoutKeys = rows.filter((row) => !row.external_key);
+
+  if (withoutKeys.length > 0) {
+    await postRows(withoutKeys);
+  }
+
+  if (withKeys.length > 0) {
+    // Partial unique index on external_key cannot be used with PostgREST
+    // ON CONFLICT, so skip keys that already exist before insert.
+    const fresh = await filterNewExternalKeys(withKeys);
+    if (fresh.length > 0) {
+      await postRows(fresh);
+    }
+  }
+}
+
+async function filterNewExternalKeys(rows) {
+  const keys = [...new Set(rows.map((row) => row.external_key).filter(Boolean))];
+  if (keys.length === 0) {
+    return [];
+  }
+
+  const existing = new Set();
+  const chunkSize = 100;
+
+  for (let index = 0; index < keys.length; index += chunkSize) {
+    const chunk = keys.slice(index, index + chunkSize);
+    const filter = chunk.map((key) => `"${key.replaceAll('"', '\\"')}"`).join(',');
+    const response = await fetch(
+      `${supabaseUrl}/rest/v1/schools?select=external_key&external_key=in.(${filter})`,
+      {
+        headers: {
+          apikey: supabaseKey,
+          Authorization: `Bearer ${supabaseKey}`,
+        },
+      }
+    );
+
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(`Failed to lookup existing external_key rows: ${response.status} ${message}`);
+    }
+
+    const found = (await response.json());
+    for (const row of found) {
+      if (row.external_key) {
+        existing.add(row.external_key);
+      }
+    }
+  }
+
+  return rows.filter((row) => !existing.has(row.external_key));
+}
+
+async function postRows(rows) {
   const response = await fetch(`${supabaseUrl}/rest/v1/schools`, {
     method: 'POST',
     headers: {

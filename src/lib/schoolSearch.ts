@@ -10,25 +10,25 @@ export function getSchoolSearchCopy(filter: SchoolTypeFilter): {
       return {
         placeholder: 'Search saved schools...',
         accessibilityLabel: 'Search saved schools',
-        accessibilityHint: 'Filters your saved schools by name, city, or state',
+        accessibilityHint: 'Filters your saved schools by name, city, state, or country',
       };
     case 'k12':
       return {
         placeholder: 'Search K-12 schools...',
         accessibilityLabel: 'Search K-12 schools',
-        accessibilityHint: 'Type a school, city, or 2-letter state',
+        accessibilityHint: 'Type a school, city, state, or country code',
       };
     case 'college':
       return {
         placeholder: 'Search colleges...',
         accessibilityLabel: 'Search colleges',
-        accessibilityHint: 'Type a school, city, or 2-letter state',
+        accessibilityHint: 'Type a school, city, state, or country code',
       };
     default:
       return {
         placeholder: 'Search all schools...',
         accessibilityLabel: 'Search all schools',
-        accessibilityHint: 'Type a school, city, or 2-letter state',
+        accessibilityHint: 'Type a school, city, state, or country code',
       };
   }
 }
@@ -56,7 +56,8 @@ export function schoolMatchesQuery(school: School, query: string) {
   return (
     normalizeSchoolSearchText(school.name).includes(trimmedQuery) ||
     normalizeSchoolSearchText(school.city).includes(trimmedQuery) ||
-    normalizeSchoolSearchText(school.state).includes(trimmedQuery)
+    normalizeSchoolSearchText(school.state).includes(trimmedQuery) ||
+    normalizeSchoolSearchText(school.country).includes(trimmedQuery)
   );
 }
 

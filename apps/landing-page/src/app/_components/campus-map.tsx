@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Map as MapLibreMap, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { CAMPUS_MAP_STYLE_URL, CAMPUS_MAP_ZOOM, type CampusSpot } from "../../lib/campus";
+import {
+  CAMPUS_MAP_STYLE_URL,
+  CAMPUS_MAP_ZOOM,
+  type CampusSpot,
+} from "../../lib/campus";
 
 type CampusMapProps = {
   schoolName: string;
@@ -15,7 +19,12 @@ type CampusMapProps = {
   onSelectSpot: (spotId: string) => void;
 };
 
-const PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12z" fill="#E67A90" stroke="#2A2224" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.5" fill="#ffffff"/></svg>`;
+const STREET_PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12z" fill="#E67A90" stroke="#2A2224" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.5" fill="#ffffff"/></svg>`;
+const SKATEPARK_PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12z" fill="#ffffff" stroke="#2A2224" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.5" fill="#E67A90"/></svg>`;
+
+function pinSvgForSpot(kind: CampusSpot["kind"]): string {
+  return kind === "skatepark" ? SKATEPARK_PIN_SVG : STREET_PIN_SVG;
+}
 
 export function CampusMap({
   schoolName,
@@ -118,7 +127,7 @@ export function CampusMap({
       button.type = "button";
       button.className = "campus-pin";
       button.setAttribute("aria-label", spot.name);
-      button.innerHTML = PIN_SVG;
+      button.innerHTML = pinSvgForSpot(spot.kind);
       button.style.border = "0";
       button.style.padding = "0";
       button.style.background = "transparent";

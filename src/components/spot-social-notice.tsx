@@ -10,8 +10,8 @@ export default function SpotSocialNotice({ action }: SpotSocialNoticeProps) {
   const router = useGuardedRouter();
   const lead =
     action === 'saving'
-      ? 'By saving, you let SkateU feature this spot on Instagram, TikTok, and YouTube.'
-      : 'By posting, you let SkateU feature this spot on Instagram, TikTok, and YouTube.';
+      ? 'By saving, you let SkateU feature this spot on Instagram and YouTube.'
+      : 'By posting, you let SkateU feature this spot on Instagram and YouTube.';
 
   return (
     <Text className="mt-4 text-center font-outfit-medium text-sm leading-5 text-muted">

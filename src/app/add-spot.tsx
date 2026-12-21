@@ -29,7 +29,11 @@ import {
     SPOT_NAME_MAX,
 } from '../lib/addSpotForm';
 import { triggerHaptic } from '../lib/haptics';
-import { fetchNearestSchoolClient, nearestSchool } from '../lib/mapFocus';
+import {
+  fetchNearestSchoolClient,
+  isUnsetMapCenter,
+  nearestSchoolWithin,
+} from '../lib/mapFocus';
 import {
     draftImagesToMedia,
     isMeaningfulDraftContent,
@@ -45,6 +49,7 @@ import {
     isSpotSubmissionCancelledError,
     SUBMISSION_CANCELLED_ERROR,
 } from '../lib/spotSubmission';
+import { CONNECTION_REQUIRED_SAVE, MAP_TILES_UNAVAILABLE_GPS } from '../lib/readCache';
 import { toMutationError } from '../lib/userFacingError';
 import { useAuthStore } from '../store/authStore';
 import { useDraftSpotsStore } from '../store/draftSpotsStore';
@@ -54,14 +59,21 @@ import { useSchools } from '../store/schoolsStore';
 import { useSpotsStore } from '../store/spotsStore';
 import type { SpotMediaItem } from '../types/spot';
 
+function isLocationReadyForDraft(status: LocationPickerStatus): boolean {
+  return status === 'ready' || status === 'degraded';
+}
+
 type Coordinates = {
   latitude: number;
   longitude: number;
 };
 
 const AUTH_REQUIRED_ERROR = 'Log in to add a spot.';
-const MISSING_SCHOOL_ERROR =
-  'This needs a campus. Go back to the map and try again.';
+const PLACE_LOOKUP_ERROR =
+  'Couldn’t resolve a town for this pin. Check your connection and try again.';
+const PENDING_CAMPUS_NAME = 'Nearby campus';
+const UNSET_LOCATION_ERROR =
+  'Move the map pin to the real spot before posting. It is still on the default map.';
 const DRAFT_AUTOSAVE_MS = 400;
 
 function firstParam(value: string | string[] | undefined): string | undefined {
@@ -174,8 +186,10 @@ export default function AddSpotScreen() {
   const showFieldErrors = hasSubmitted;
   const locationError =
     locationPickerStatus === 'error'
-      ? 'The map didn’t load. Please retry it, then submit.'
-      : 'The map is still loading.';
+      ? 'The map didn’t load. Please retry it, or use GPS and save a draft.'
+      : locationPickerStatus === 'degraded'
+        ? MAP_TILES_UNAVAILABLE_GPS
+        : 'The map is still loading.';
 
   const formRef = useRef({
     media,
@@ -256,13 +270,21 @@ export default function AddSpotScreen() {
       return;
     }
 
-    const catalogMatch = nearestSchool(useSchools.getState().schools, {
+    const catalogMatch = nearestSchoolWithin(useSchools.getState().schools, {
       latitude: selectedLocation.latitude,
       longitude: selectedLocation.longitude,
     });
     if (catalogMatch) {
       setResolvedSchoolId(catalogMatch.id);
       setResolvedSchoolName(catalogMatch.name);
+    } else if (schoolIdParam) {
+      // Offline / out-of-catalog: keep the campus from the route or draft.
+      setResolvedSchoolId(schoolIdParam);
+      if (schoolNameParam) {
+        setResolvedSchoolName(schoolNameParam);
+      }
+    } else {
+      setResolvedSchoolId((current) => current);
     }
 
     let cancelled = false;
@@ -280,7 +302,7 @@ export default function AddSpotScreen() {
           setResolvedSchoolId(school.id);
           setResolvedSchoolName(school.name);
         } catch {
-          // Keep the last campus label; save still assigns the closest school.
+          // Keep cached/route campus; drafts still save offline.
         }
       })();
     }, DRAFT_AUTOSAVE_MS);
@@ -291,6 +313,8 @@ export default function AddSpotScreen() {
     };
   }, [
     draftReady,
+    schoolIdParam,
+    schoolNameParam,
     selectedLocation.latitude,
     selectedLocation.longitude,
     upsertSchool,
@@ -322,7 +346,7 @@ export default function AddSpotScreen() {
           locationChanged: locationMoved,
         });
 
-      if (!userId || !schoolId || !shouldSave) {
+      if (!userId || !shouldSave) {
         return;
       }
 
@@ -336,8 +360,11 @@ export default function AddSpotScreen() {
       const draft = await upsertDraft({
         id: draftIdRef.current,
         userId,
-        schoolId,
-        schoolName: form.resolvedSchoolName || 'Campus map',
+        schoolId: schoolId ?? existingDraft?.schoolId ?? '',
+        schoolName:
+          form.resolvedSchoolName ||
+          existingDraft?.schoolName ||
+          PENDING_CAMPUS_NAME,
         name: form.name,
         description: form.description,
         latitude: form.selectedLocation.latitude,
@@ -528,15 +555,28 @@ export default function AddSpotScreen() {
     setHasSubmitted(true);
     setSaveError(null);
 
-    if (!isFormValid || locationPickerStatus !== 'ready') {
+    if (!isFormValid || !isLocationReadyForDraft(locationPickerStatus)) {
       triggerHaptic('warning');
-      if (isFormValid && locationPickerStatus !== 'ready') {
+      if (isFormValid && !isLocationReadyForDraft(locationPickerStatus)) {
         setSaveError(locationError);
       }
       return;
     }
 
-    let schoolId = resolvedSchoolId;
+    if (
+      isUnsetMapCenter(
+        selectedLocation.latitude,
+        selectedLocation.longitude
+      )
+    ) {
+      triggerHaptic('warning');
+      setSaveError(UNSET_LOCATION_ERROR);
+      return;
+    }
+
+    let schoolId = resolvedSchoolId ?? '';
+    let schoolName =
+      formRef.current.resolvedSchoolName || PENDING_CAMPUS_NAME;
     try {
       const nearest = await fetchNearestSchoolClient(
         selectedLocation.latitude,
@@ -544,17 +584,43 @@ export default function AddSpotScreen() {
       );
       if (nearest) {
         schoolId = nearest.id;
+        schoolName = nearest.name;
         upsertSchool(nearest);
         setResolvedSchoolId(nearest.id);
         setResolvedSchoolName(nearest.name);
       }
     } catch {
-      // Save still sends the last campus; the API assigns the closest school.
+      // Fall through to the local catalog; the API still assigns nearest.
     }
     if (!schoolId) {
-      setSaveError(MISSING_SCHOOL_ERROR);
+      const catalogMatch = nearestSchoolWithin(useSchools.getState().schools, {
+        latitude: selectedLocation.latitude,
+        longitude: selectedLocation.longitude,
+      });
+      if (catalogMatch) {
+        schoolId = catalogMatch.id;
+        schoolName = catalogMatch.name;
+        setResolvedSchoolId(catalogMatch.id);
+        setResolvedSchoolName(catalogMatch.name);
+      }
+    }
+
+    const { resolveSpotPlaceFromCoordinates } = await import(
+      '../lib/spotPlace'
+    );
+    const place = await resolveSpotPlaceFromCoordinates(
+      selectedLocation.latitude,
+      selectedLocation.longitude
+    );
+    if (!schoolId && !place) {
+      setSaveError(PLACE_LOOKUP_ERROR);
       return;
     }
+    if (!schoolId && place) {
+      schoolName = place.label;
+      setResolvedSchoolName(place.label);
+    }
+    formRef.current.resolvedSchoolName = schoolName;
 
     const accessToken = session?.access_token;
     const userId = session?.user?.id;
@@ -577,7 +643,7 @@ export default function AddSpotScreen() {
         const draft = await upsertDraft({
           userId,
           schoolId,
-          schoolName: formRef.current.resolvedSchoolName || 'Campus map',
+          schoolName: formRef.current.resolvedSchoolName || PENDING_CAMPUS_NAME,
           name: name.trim(),
           description: description.trim(),
           latitude: selectedLocation.latitude,
@@ -612,13 +678,6 @@ export default function AddSpotScreen() {
 
     void (async () => {
       try {
-        const { resolveSpotStateFromCoordinates } = await import(
-          '../lib/resolveSpotState'
-        );
-        const state = await resolveSpotStateFromCoordinates(
-          selectedLocation.latitude,
-          selectedLocation.longitude
-        );
         const payload = {
           schoolId,
           name: name.trim(),
@@ -628,7 +687,9 @@ export default function AddSpotScreen() {
           images: media
             .filter((item) => item.kind === 'new')
             .map((item) => item.asset),
-          state,
+          city: place?.city || place?.label || null,
+          state: place?.region || null,
+          country: place?.country || null,
         };
         await addSpot(payload, accessToken, { signal });
         if (activeSubmissionSignalRef.current !== signal || signal.aborted) {
@@ -662,7 +723,10 @@ export default function AddSpotScreen() {
           error,
           'We couldn’t submit this spot. Please try again.'
         );
-        setDraftStatus(draftId, 'draft', message);
+        const pendingSync =
+          message === CONNECTION_REQUIRED_SAVE ||
+          message.toLowerCase().includes('connection');
+        setDraftStatus(draftId, 'draft', message, { pendingSync });
         revertSubmittedUi(message);
         if (mountedRef.current) {
           triggerHaptic('warning');
@@ -838,6 +902,12 @@ export default function AddSpotScreen() {
           <Text className="mb-2 mt-6 font-outfit-bold text-base text-ink">
             Location
           </Text>
+          {locationPickerStatus === 'degraded' ? (
+            <Text className="mb-2 font-outfit-medium text-sm text-muted-strong">
+              {MAP_TILES_UNAVAILABLE_GPS} You can still save a draft and post
+              when you’re back online.
+            </Text>
+          ) : null}
           <LocationPicker
             initialLatitude={selectedLocation.latitude}
             initialLongitude={selectedLocation.longitude}

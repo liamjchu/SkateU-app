@@ -31,6 +31,7 @@ describe("GET /api/schools/search", () => {
         name: "George Mason University",
         city: "Fairfax",
         state: "VA",
+        country: "US",
         lat: 38.83,
         lng: -77.3,
         numSpots: 2,
@@ -47,6 +48,7 @@ describe("GET /api/schools/search", () => {
           name: "George Mason University",
           city: "Fairfax",
           state: "VA",
+          country: "US",
         },
       ],
     });

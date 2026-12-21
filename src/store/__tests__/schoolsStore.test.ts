@@ -17,6 +17,7 @@ function makeSchool(id: string, numSpots = 0): School {
     lng: -97.8,
     city: 'Austin',
     state: 'TX',
+    country: 'US',
     numSpots,
   };
 }

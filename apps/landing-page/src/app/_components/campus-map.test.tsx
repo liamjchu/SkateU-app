@@ -16,6 +16,7 @@ const spot: CampusSpot = {
   imageUrl: "https://cdn.example/ledge.jpg",
   likeCount: 4,
   creatorUsername: "ada",
+  kind: "street",
 };
 
 const mapMock = vi.hoisted(() => {

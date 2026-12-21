@@ -27,6 +27,7 @@ type SchoolRow = {
   name: string;
   city: string;
   state: string;
+  country: string;
   latitude: number;
   longitude: number;
   numspots: number;
@@ -39,6 +40,7 @@ function makeSchool(id: string, numspots = 5): SchoolRow {
     name: `School ${id}`,
     city: 'Austin',
     state: 'TX',
+    country: 'US',
     latitude: 30,
     longitude: -97,
     numspots,
@@ -178,7 +180,11 @@ describe('GET /api/schools nearest', () => {
       const requestUrl = new URL(String(input));
       if (requestUrl.pathname.endsWith('/rpc/nearest_school')) {
         return jsonResponse([
-          makeSchool('risd', 4),
+          {
+            ...makeSchool('risd', 4),
+            latitude: 41.826,
+            longitude: -71.408,
+          },
         ]);
       }
       if (requestUrl.pathname.endsWith('/rest/v1/spots')) {
@@ -212,6 +218,39 @@ describe('GET /api/schools nearest', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ schools: [] });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a nearest_school RPC hit farther than 50 km', async () => {
+    setConfigured();
+    const fetchMock = jest.fn(async (input: string | URL | Request) => {
+      const requestUrl = new URL(String(input));
+      if (requestUrl.pathname.endsWith('/rpc/nearest_school')) {
+        // Brown (RI) while the requester is in Los Angeles.
+        return jsonResponse([
+          {
+            ...makeSchool('brown', 12),
+            latitude: 41.8268,
+            longitude: -71.4025,
+          },
+        ]);
+      }
+      if (requestUrl.pathname.endsWith('/rest/v1/schools')) {
+        return jsonResponse([]);
+      }
+      if (requestUrl.pathname.endsWith('/rest/v1/spots')) {
+        return jsonResponse([]);
+      }
+      throw new Error(`Unexpected fetch: ${requestUrl.pathname}`);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request('https://app.test/api/schools?nearest=1&lat=34.05&lng=-118.25')
+    );
+    const body = (await response.json()) as { schools: Array<{ id: string }> };
+
+    expect(response.status).toBe(200);
+    expect(body.schools).toEqual([]);
   });
 });
 

@@ -14,6 +14,8 @@ export type SpotDraft = {
   images: SpotImageAsset[];
   status: SpotDraftStatus;
   lastError: string | null;
+  /** User tapped Post while offline; auto-retry when connectivity returns. */
+  pendingSync: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -30,4 +32,5 @@ export type SpotDraftInput = {
   images: SpotImageAsset[];
   status?: SpotDraftStatus;
   lastError?: string | null;
+  pendingSync?: boolean;
 };

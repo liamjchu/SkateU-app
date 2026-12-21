@@ -46,6 +46,7 @@ const school: CampusSchool = {
   name: "George Mason University",
   city: "Fairfax",
   state: "VA",
+  country: "US",
   lat: 38.83,
   lng: -77.3,
   numSpots: 1,
@@ -60,6 +61,7 @@ const spot: CampusSpot = {
   imageUrl: null,
   likeCount: 2,
   creatorUsername: "ada",
+  kind: "street",
 };
 
 afterEach(() => {

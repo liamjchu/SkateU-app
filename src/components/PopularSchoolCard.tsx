@@ -4,6 +4,7 @@ import CachedRemoteImage from './CachedRemoteImage';
 import { colors } from '../constants/colors';
 import { useFontScale } from '../hooks/useFontScale';
 import { formatSpotCount } from '../lib/formatSpotCount';
+import { formatSchoolPlace } from '../lib/schoolPlace';
 import type { School, SchoolType } from '../types/school';
 import FeedbackPressable from './FeedbackPressable';
 
@@ -95,7 +96,7 @@ export default function PopularSchoolCard({
                 numberOfLines={2}
                 className="mt-0.5 font-outfit-medium text-sm text-muted-soft"
               >
-                {school.city}, {school.state}
+                {formatSchoolPlace(school.city, school.state, school.country)}
               </Text>
 
               <View className="mt-1.5 flex-row items-center">
