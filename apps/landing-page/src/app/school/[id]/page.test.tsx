@@ -61,6 +61,7 @@ const spot: CampusSpot = {
   imageUrl: null,
   likeCount: 2,
   creatorUsername: "ada",
+  kind: "street",
 };
 
 afterEach(() => {

@@ -46,6 +46,7 @@ const ledge: CampusSpot = {
   imageUrl: "https://cdn.example/ledge.jpg",
   likeCount: 1,
   creatorUsername: "ada",
+  kind: "street",
 };
 
 const gap: CampusSpot = {
@@ -57,6 +58,7 @@ const gap: CampusSpot = {
   imageUrl: null,
   likeCount: 0,
   creatorUsername: null,
+  kind: "street",
 };
 
 const rail: CampusSpot = {
@@ -69,6 +71,7 @@ const rail: CampusSpot = {
   likeCount: 3,
   creatorUsername: null,
   schoolName: "Virginia Tech",
+  kind: "street",
 };
 
 function jsonResponse(body: unknown, ok = true): Response {

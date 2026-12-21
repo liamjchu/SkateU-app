@@ -135,17 +135,6 @@ export function SiteShell({
               </svg>
             </a>
             <a
-              href="https://www.tiktok.com/@skateuapp"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Follow SkateU on TikTok"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/40 text-white transition-colors hover:bg-white hover:text-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-brand motion-reduce:transition-none"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor">
-                <path d="M12.53 0c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.98-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.9 3.14-1.42-.02-2.83-.41-4.05-1.13-2.02-1.19-3.44-3.33-3.65-5.67-.02-.5-.03-1-.01-1.5.18-1.89 1.04-3.7 2.37-5.05 1.51-1.54 3.8-2.27 5.94-1.98.02 1.48-.04 2.96-.04 4.44-.98-.32-2.11-.24-3.02.3-.66.38-1.2.98-1.53 1.65-.27.65-.28 1.37-.25 2.07.19 2.32 2.17 4.25 4.5 4.19.78-.01 1.52-.25 2.14-.67.74-.49 1.31-1.24 1.63-2.07.21-.51.3-1.07.3-1.62.01-5.24-.01-10.48.01-15.72Z" />
-              </svg>
-            </a>
-            <a
               href="https://www.youtube.com/@skateuapp"
               target="_blank"
               rel="noopener noreferrer"

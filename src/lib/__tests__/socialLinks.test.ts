@@ -15,7 +15,7 @@ jest.mock('react-native', () => ({
 }));
 
 describe('SOCIAL_LINKS', () => {
-  it('lists Instagram, TikTok, and YouTube with the official SkateU URLs', () => {
+  it('lists Instagram and YouTube with the official SkateU URLs', () => {
     expect(
       SOCIAL_LINKS.map((link) => [link.label, link.url, link.accessibilityLabel])
     ).toEqual([
@@ -23,11 +23,6 @@ describe('SOCIAL_LINKS', () => {
         'Instagram',
         'https://www.instagram.com/skateuapp/',
         'Follow SkateU on Instagram',
-      ],
-      [
-        'TikTok',
-        'https://www.tiktok.com/@skateuapp',
-        'Follow SkateU on TikTok',
       ],
       [
         'YouTube',
@@ -58,7 +53,7 @@ describe('openSocialUrl', () => {
   it('alerts when the URL cannot be opened', async () => {
     mockOpenURL.mockRejectedValue(new Error('unsupported'));
 
-    await openSocialUrl('https://www.tiktok.com/@skateuapp');
+    await openSocialUrl('https://www.youtube.com/@skateuapp');
 
     expect(mockAlert).toHaveBeenCalledWith(
       'Couldn’t open that link',

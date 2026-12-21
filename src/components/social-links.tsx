@@ -7,7 +7,6 @@ import FeedbackPressable from './FeedbackPressable';
 
 const SOCIAL_ICONS: Record<SocialPlatformId, keyof typeof Ionicons.glyphMap> = {
   instagram: 'logo-instagram',
-  tiktok: 'logo-tiktok',
   youtube: 'logo-youtube',
 };
 
