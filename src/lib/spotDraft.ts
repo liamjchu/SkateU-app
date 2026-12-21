@@ -68,10 +68,17 @@ export function isStaleSubmittingDraft(
 }
 
 export function getDraftStatusHint(
-  draft: Pick<SpotDraft, 'name' | 'description' | 'images' | 'status' | 'lastError'>
+  draft: Pick<
+    SpotDraft,
+    'name' | 'description' | 'images' | 'status' | 'lastError' | 'pendingSync'
+  >
 ): string {
   if (draft.status === 'submitting') {
     return 'Submitting…';
+  }
+
+  if (draft.pendingSync) {
+    return draft.lastError ?? 'Will upload when you’re back online.';
   }
 
   if (draft.lastError) {
@@ -81,7 +88,6 @@ export function getDraftStatusHint(
   if (isAddSpotFormValid(draft.images.length, draft.name, draft.description)) {
     return 'Ready to post';
   }
-
   return (
     getSpotFormMissingSummary(
       draft.images.length,
@@ -179,7 +185,6 @@ export function parseSpotDraft(value: unknown): SpotDraft | null {
     typeof value.userId !== 'string' ||
     value.userId.length === 0 ||
     typeof value.schoolId !== 'string' ||
-    value.schoolId.length === 0 ||
     typeof value.schoolName !== 'string' ||
     typeof value.name !== 'string' ||
     typeof value.description !== 'string' ||
@@ -213,6 +218,7 @@ export function parseSpotDraft(value: unknown): SpotDraft | null {
       typeof value.lastError === 'string' && value.lastError.trim().length > 0
         ? value.lastError.trim()
         : null,
+    pendingSync: value.pendingSync === true,
     createdAt: value.createdAt,
     updatedAt: value.updatedAt,
   };
@@ -248,7 +254,40 @@ export function buildSpotDraft(
       input.lastError !== undefined
         ? input.lastError
         : existing?.lastError ?? null,
+    pendingSync:
+      input.pendingSync !== undefined
+        ? input.pendingSync
+        : existing?.pendingSync === true,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
+}
+
+export function isConnectionDraftError(message: string | null | undefined): boolean {
+  if (!message) {
+    return false;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('connection') ||
+    lower.includes('network') ||
+    lower.includes('offline') ||
+    lower.includes('failed to fetch')
+  );
+}
+
+/** Drafts that should auto-retry publish when the app is online again. */
+export function draftsPendingSync(
+  drafts: SpotDraft[],
+  userId: string
+): SpotDraft[] {
+  return sortDraftsByUpdatedAt(
+    drafts.filter(
+      (draft) =>
+        draft.userId === userId &&
+        draft.status === 'draft' &&
+        (draft.pendingSync || isConnectionDraftError(draft.lastError)) &&
+        isAddSpotFormValid(draft.images.length, draft.name, draft.description)
+    )
+  );
 }

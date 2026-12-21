@@ -27,6 +27,10 @@ import {
     formatDistanceFromMeters,
     metersBetween,
 } from '../lib/spotDistance';
+import {
+  isSystemSkatepark,
+  spotCreatorFallback,
+} from '../lib/spotKind';
 import { openUserProfile } from '../lib/userProfileNavigation';
 import { useAuthStore } from '../store/authStore';
 import type { Spot } from '../types/spot';
@@ -61,8 +65,14 @@ type SpotFullscreenViewerProps = {
   onRequestRemoval?: (spot: Spot) => void;
 };
 
-function creatorFallback(variant: SpotFullscreenVariant): string {
-  return variant === 'map' ? 'Deleted User' : 'A skater';
+function creatorFallback(
+  spot: Spot,
+  variant: SpotFullscreenVariant
+): string {
+  return spotCreatorFallback(
+    spot,
+    variant === 'map' ? 'Deleted User' : 'A skater'
+  );
 }
 
 function attributionSuffix(spot: Spot, variant: SpotFullscreenVariant): string {
@@ -308,6 +318,9 @@ function SpotDetailsOverlay({
 }: DetailsOverlayProps) {
   const liked = spot.likedByUser === true;
   const description = spot.description.trim();
+  const systemPark = isSystemSkatepark(spot);
+  const creatorUserId = systemPark ? null : spot.creatorUserId;
+  const creatorUsername = systemPark ? null : spot.creatorUsername;
   const router = useGuardedRouter();
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
 
@@ -396,20 +409,16 @@ function SpotDetailsOverlay({
         </Text>
       ) : null}
       <View className="mt-1 flex-row items-center">
-        {spot.creatorUserId ? (
+        {creatorUserId ? (
           <FeedbackPressable
             haptic="selection"
             onPress={() => {
-              openUserProfile(
-                router,
-                spot.creatorUserId as string,
-                currentUserId
-              );
+              openUserProfile(router, creatorUserId, currentUserId);
             }}
             accessibilityRole="link"
             accessibilityLabel={
-              spot.creatorUsername
-                ? `Open @${spot.creatorUsername}'s profile`
+              creatorUsername
+                ? `Open @${creatorUsername}'s profile`
                 : 'Open profile'
             }
           >
@@ -422,16 +431,16 @@ function SpotDetailsOverlay({
           </FeedbackPressable>
         ) : (
           <ProfileAvatar
-            uri={spot.creatorAvatarUrl}
+            uri={systemPark ? null : spot.creatorAvatarUrl}
             size={18}
             iconSize={11}
-            rank={spot.creatorRank}
+            rank={systemPark ? undefined : spot.creatorRank}
           />
         )}
         <CreatorAttribution
-          userId={spot.creatorUserId}
-          username={spot.creatorUsername}
-          fallback={creatorFallback(variant)}
+          userId={creatorUserId}
+          username={creatorUsername}
+          fallback={creatorFallback(spot, variant)}
           suffix={attributionSuffix(spot, variant)}
           numberOfLines={2}
           className="ml-1.5 min-w-0 flex-1 font-outfit-medium text-sm text-white/75"

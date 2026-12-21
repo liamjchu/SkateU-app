@@ -8,6 +8,11 @@ export const NEARBY_CANDIDATE_LIMIT = 500;
 // Widening search rings, in miles. The first ring that returns enough schools
 // wins, so dense metros stay accurate and rural users still get results.
 export const NEARBY_SEARCH_RADII_MI = [5, 25, 100, 400];
+// Max distance for attaching a spot (or resolving ?nearest=1) to a campus.
+// Matches public.nearest_school default and the add-spot client check.
+export const NEAREST_SCHOOL_MAX_METERS = 50_000;
+// Search rings for nearest-school lookups only (~31 mi covers 50 km).
+export const NEAREST_SCHOOL_SEARCH_RADII_MI = [5, 25, 35];
 // Re-query the API only after the user has moved this far.
 export const NEARBY_REFETCH_METERS = 2000;
 

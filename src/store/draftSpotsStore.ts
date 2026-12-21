@@ -31,8 +31,10 @@ type DraftSpotsState = {
   setDraftStatus: (
     id: string,
     status: SpotDraftStatus,
-    lastError?: string | null
+    lastError?: string | null,
+    options?: { pendingSync?: boolean }
   ) => void;
+  setDraftPendingSync: (id: string, pendingSync: boolean) => void;
   cancelDraftSubmission: (id: string) => void;
   recoverStaleSubmittingDrafts: (nowMs?: number) => void;
   deleteDraft: (id: string) => Promise<void>;
@@ -82,7 +84,7 @@ export const useDraftSpotsStore = create<DraftSpotsState>()(
         set({ drafts: kept });
         return draft;
       },
-      setDraftStatus: (id, status, lastError) => {
+      setDraftStatus: (id, status, lastError, options) => {
         const now = new Date().toISOString();
         set((state) => ({
           drafts: state.drafts.map((draft) =>
@@ -92,7 +94,22 @@ export const useDraftSpotsStore = create<DraftSpotsState>()(
                   status,
                   updatedAt: now,
                   ...(lastError !== undefined ? { lastError } : {}),
+                  ...(options?.pendingSync !== undefined
+                    ? { pendingSync: options.pendingSync }
+                    : status === 'submitting'
+                      ? { pendingSync: false }
+                      : {}),
                 }
+              : draft
+          ),
+        }));
+      },
+      setDraftPendingSync: (id, pendingSync) => {
+        const now = new Date().toISOString();
+        set((state) => ({
+          drafts: state.drafts.map((draft) =>
+            draft.id === id
+              ? { ...draft, pendingSync, updatedAt: now }
               : draft
           ),
         }));

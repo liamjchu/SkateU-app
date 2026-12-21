@@ -16,21 +16,48 @@
 
 -- -----------------------------------------------------------------------------
 -- 1. Spots table
---    One row per user-contributed skate spot, linked to a school. City/state
---    live on the referenced school row, not here.
+--    One row per user-contributed skate spot. school_id is set when a campus is
+--    within range; otherwise city/state label the pin as a place spot.
 -- -----------------------------------------------------------------------------
 create table if not exists public.spots (
   id                 uuid primary key default gen_random_uuid(),
-  school_id          uuid not null references public.schools (id) on delete cascade,
+  school_id          uuid references public.schools (id) on delete cascade,
   created_by_user_id uuid references auth.users (id) on delete set null,
   name               text not null check (char_length(name) between 1 and 100),
   description        text not null check (char_length(description) between 0 and 1000),
   latitude           double precision not null check (latitude between -90 and 90),
   longitude          double precision not null check (longitude between -180 and 180),
+  city               text,
+  state              text,
   image_urls         text[] not null default '{}' check (array_length(image_urls, 1) is null or array_length(image_urls, 1) <= 3),
+  kind               text not null default 'street',
+  source             text,
+  external_id        text,
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now()
 );
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'spots_kind_valid'
+      and conrelid = 'public.spots'::regclass
+  ) then
+    alter table public.spots
+      add constraint spots_kind_valid
+      check (kind in ('street', 'skatepark'));
+  end if;
+end;
+$$;
+
+create unique index if not exists spots_source_external_id_uidx
+  on public.spots (source, external_id)
+  where source is not null and external_id is not null;
+
+create index if not exists spots_kind_idx
+  on public.spots (kind);
 
 -- -----------------------------------------------------------------------------
 -- 2. Indexes

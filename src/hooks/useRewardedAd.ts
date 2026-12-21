@@ -1,5 +1,5 @@
 /**
- * Non-iOS stub. Real rewarded-ad logic lives in useRewardedAd.ios.ts.
+ * Web stub. Real rewarded-ad logic lives in useRewardedAd.native.ts.
  */
 export type UseRewardedAdResult = {
   canShowCta: boolean;
@@ -9,7 +9,10 @@ export type UseRewardedAdResult = {
   isLoaded: boolean;
   isLoading: boolean;
   isShowing: boolean;
+  /** True when the latest ad load failed and is not retrying. */
+  loadFailed: boolean;
   showAd: () => void;
+  retryLoad: () => void;
   refreshStatus: () => Promise<void>;
 };
 
@@ -20,7 +23,9 @@ const EMPTY_RESULT: UseRewardedAdResult = {
   isLoaded: false,
   isLoading: false,
   isShowing: false,
+  loadFailed: false,
   showAd: () => undefined,
+  retryLoad: () => undefined,
   refreshStatus: async () => undefined,
 };
 

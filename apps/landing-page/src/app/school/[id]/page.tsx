@@ -3,7 +3,12 @@ import { notFound } from "next/navigation";
 
 import { CampusExplorer } from "../../_components/campus-explorer";
 import { SiteShell } from "../../_components/site-shell";
-import { isSchoolId, readSpotId, showsAllSpots } from "../../../lib/campus";
+import {
+  formatPlace,
+  isSchoolId,
+  readSpotId,
+  showsAllSpots,
+} from "../../../lib/campus";
 import { getSchool, getSchoolSpots } from "../../../lib/campus-data";
 
 type SchoolPageProps = {
@@ -29,7 +34,7 @@ export async function generateMetadata({ params }: SchoolPageProps): Promise<Met
 
     return {
       title: `${school.name} skate spots — SkateU`,
-      description: `Skate spots at ${school.name} in ${school.city}, ${school.state}.`,
+      description: `Skate spots at ${school.name} in ${formatPlace(school.city, school.state, school.country)}.`,
     };
   } catch {
     return { title: "School — SkateU" };

@@ -273,6 +273,12 @@ begin
     return;
   end if;
 
+  -- Bulk OSM / system imports must not spam saved-school followers.
+  if p_spot.created_by_user_id is null
+     or coalesce(p_spot.source, '') = 'osm' then
+    return;
+  end if;
+
   for saver_id in
     select uss.user_id
     from public.user_saved_schools uss
@@ -300,6 +306,10 @@ set search_path = ''
 as $$
 begin
   if tg_op = 'INSERT' then
+    if new.created_by_user_id is null or coalesce(new.source, '') = 'osm' then
+      return new;
+    end if;
+
     if new.status = 'pending_moderation' then
       perform public.insert_user_notification(
         new.created_by_user_id,

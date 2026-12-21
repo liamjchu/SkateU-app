@@ -5,7 +5,10 @@ import {
   NEARBY_CANDIDATE_LIMIT,
   NEARBY_SCHOOLS_LIMIT,
   NEARBY_SEARCH_RADII_MI,
+  NEAREST_SCHOOL_MAX_METERS,
+  NEAREST_SCHOOL_SEARCH_RADII_MI,
   parseNearbyOrigin,
+  schoolDistanceMeters,
   sortSchoolsByDistance,
   type NearbyOrigin,
 } from '../../lib/nearbySchools';
@@ -18,6 +21,7 @@ type DatabaseSchool = {
   name: string;
   city: string;
   state: string;
+  country: string;
   latitude: number;
   longitude: number;
   numspots: number;
@@ -29,6 +33,7 @@ type SchoolSearchResult = {
   name: string;
   city: string;
   state: string;
+  country: string;
   lat: number;
   lng: number;
   numSpots: number;
@@ -40,7 +45,8 @@ type SchoolSearchResult = {
 export const SEARCH_LIMIT = 20;
 const IDS_LIMIT = 50;
 const SPOT_IMAGE_LOOKUP_LIMIT = 200;
-const SCHOOL_SELECT_COLUMNS = 'id,name,city,state,latitude,longitude,numspots,type';
+const SCHOOL_SELECT_COLUMNS =
+  'id,name,city,state,country,latitude,longitude,numspots,type';
 const VALID_SCHOOL_TYPES: readonly SchoolType[] = [
   'k12_public',
   'k12_private',
@@ -64,6 +70,7 @@ function mapSchool(row: DatabaseSchool): SchoolSearchResult {
     name: row.name,
     city: row.city,
     state: row.state,
+    country: row.country || 'US',
     lat: row.latitude,
     lng: row.longitude,
     numSpots: row.numspots,
@@ -282,11 +289,17 @@ function parseNearestSchoolRow(value: unknown): DatabaseSchool | null {
     return null;
   }
 
+  const country =
+    typeof row.country === 'string' && /^[A-Za-z]{2}$/.test(row.country)
+      ? row.country.toUpperCase()
+      : 'US';
+
   return {
     id: row.id,
     name: row.name,
     city: row.city,
     state: row.state,
+    country,
     latitude: row.latitude,
     longitude: row.longitude,
     numspots: row.numspots,
@@ -294,11 +307,18 @@ function parseNearestSchoolRow(value: unknown): DatabaseSchool | null {
   };
 }
 
+function withinNearestSchoolMax(
+  origin: NearbyOrigin,
+  school: SchoolSearchResult
+): boolean {
+  return schoolDistanceMeters(origin, school) <= NEAREST_SCHOOL_MAX_METERS;
+}
+
 async function fetchNearestSchoolByBoundingBox(
   config: { url: string; apiKey: string },
   origin: NearbyOrigin
 ): Promise<SchoolSearchResult | null> {
-  for (const radiusMiles of NEARBY_SEARCH_RADII_MI) {
+  for (const radiusMiles of NEAREST_SCHOOL_SEARCH_RADII_MI) {
     const rows = await fetchSchoolRows(
       config,
       { and: boundingBoxFilter(boundingBoxFor(origin, radiusMiles)) },
@@ -311,7 +331,7 @@ async function fetchNearestSchoolByBoundingBox(
         .map(parseNearestSchoolRow)
         .filter((row): row is DatabaseSchool => row !== null)
         .map(mapSchool)
-    );
+    ).filter((school) => withinNearestSchoolMax(origin, school));
     if (schools[0]) {
       return schools[0];
     }
@@ -334,6 +354,7 @@ export async function fetchNearestSchool(
     body: JSON.stringify({
       p_lat: origin.latitude,
       p_lng: origin.longitude,
+      p_max_meters: NEAREST_SCHOOL_MAX_METERS,
     }),
   });
 
@@ -343,7 +364,11 @@ export async function fetchNearestSchool(
       ? parseNearestSchoolRow(payload[0])
       : parseNearestSchoolRow(payload);
     if (row) {
-      return mapSchool(row);
+      const school = mapSchool(row);
+      // Defense in depth for DBs that have not applied the max-distance migration.
+      if (withinNearestSchoolMax(origin, school)) {
+        return school;
+      }
     }
   }
 

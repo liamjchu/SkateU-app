@@ -12,6 +12,7 @@ const school = {
   name: "George Mason University",
   city: "Fairfax",
   state: "VA",
+  country: "US",
 };
 
 function jsonResponse(body: unknown, ok = true) {

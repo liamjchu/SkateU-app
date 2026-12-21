@@ -49,10 +49,11 @@ import { useSchools } from '../store/schoolsStore';
 import { useSpotsStore } from '../store/spotsStore';
 import { useXpFeedbackStore } from '../store/xpFeedbackStore';
 import { useAchievementUnlocks } from '../hooks/useAchievementUnlocks';
+import { useDraftSync } from '../hooks/useDraftSync';
+import { useExpoUpdates } from '../hooks/useExpoUpdates';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { useSyncSavedSchools } from '../hooks/useSyncSavedSchools';
 import { useXpFeedback } from '../hooks/useXpFeedback';
-import { initializeAdMob } from '../lib/adMob';
 import {
     AnalyticsProvider,
     captureAnalyticsScreen,
@@ -148,6 +149,8 @@ function RootLayout() {
   const [cachesReady, setCachesReady] = useState(false);
   useXpFeedback();
   useAchievementUnlocks();
+  useDraftSync();
+  useExpoUpdates();
 
   const router = useRouter();
   const pathname = usePathname();
@@ -161,10 +164,6 @@ function RootLayout() {
     // Restore any persisted Supabase session and subscribe to auth changes.
     initAuth();
   }, [initAuth]);
-
-  useEffect(() => {
-    void initializeAdMob().catch(() => undefined);
-  }, []);
 
   useEffect(() => {
     if (userId) {
@@ -434,6 +433,7 @@ function RootLayout() {
         <Stack.Screen name="verify-delete-account" />
         <Stack.Screen name="add-spot" options={{ contentStyle: { backgroundColor: colors.surface } }} />
         <Stack.Screen name="edit-spot" options={{ contentStyle: { backgroundColor: colors.surface } }} />
+        <Stack.Screen name="contribute-spot-photos" options={{ contentStyle: { backgroundColor: colors.surface } }} />
         <Stack.Screen name="request-spot-removal" options={{ contentStyle: { backgroundColor: colors.surface } }} />
         <Stack.Screen name="report-comment" options={{ contentStyle: { backgroundColor: colors.surface } }} />
         <Stack.Screen name="report-profile" options={{ contentStyle: { backgroundColor: colors.surface } }} />

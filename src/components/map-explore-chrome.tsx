@@ -20,6 +20,7 @@ import {
   useIsTabletLayout,
 } from '../hooks/useIsTabletLayout';
 import { getApiUrl } from '../lib/api';
+import { formatSchoolPlace } from '../lib/schoolPlace';
 import {
   getSchoolSearchCopy,
   MIN_SEARCH_LENGTH,
@@ -325,12 +326,12 @@ export default function MapExploreChrome({
             >
               {school.name}
             </Text>
-            {school.city && school.state ? (
+            {school.city ? (
               <Text
                 numberOfLines={2}
                 className="font-outfit-medium text-xs text-muted"
               >
-                {school.city}, {school.state}
+                {formatSchoolPlace(school.city, school.state, school.country)}
               </Text>
             ) : null}
           </View>

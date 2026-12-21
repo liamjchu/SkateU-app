@@ -15,6 +15,7 @@ function makeSchool(overrides: Partial<School> = {}): School {
     lng: -71.4,
     city: 'Providence',
     state: 'RI',
+    country: 'US',
     numSpots: 2,
     type: 'k12_private',
     ...overrides,
@@ -42,9 +43,10 @@ describe('schoolMatchesQuery', () => {
     expect(schoolMatchesQuery(makeSchool(), 'st josephs')).toBe(true);
   });
 
-  it('matches city and state', () => {
+  it('matches city, state, and country', () => {
     expect(schoolMatchesQuery(makeSchool(), 'providence')).toBe(true);
     expect(schoolMatchesQuery(makeSchool(), 'ri')).toBe(true);
+    expect(schoolMatchesQuery(makeSchool({ country: 'JP' }), 'jp')).toBe(true);
   });
 
   it('rejects unrelated queries', () => {
@@ -108,7 +110,7 @@ describe('getSchoolSearchCopy', () => {
       'saved schools'
     );
     expect(getSchoolSearchCopy('all').accessibilityHint).toContain(
-      '2-letter state'
+      'country code'
     );
   });
 });

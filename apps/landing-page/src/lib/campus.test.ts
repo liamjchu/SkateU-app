@@ -26,6 +26,7 @@ describe("campus helpers", () => {
     expect(formatPlace("Fairfax", "VA")).toBe("Fairfax, VA");
     expect(formatPlace("Fairfax", "")).toBe("Fairfax");
     expect(formatPlace("", "VA")).toBe("VA");
+    expect(formatPlace("Tokyo", "", "JP")).toBe("Tokyo, JP");
   });
 
   it("labels spot counts", () => {
@@ -49,6 +50,7 @@ describe("campus helpers", () => {
         name: " George Mason University ",
         city: "Fairfax",
         state: "VA",
+        country: "US",
         latitude: 38.83,
         longitude: -77.3,
         numspots: 3.9,
@@ -58,6 +60,7 @@ describe("campus helpers", () => {
       name: "George Mason University",
       city: "Fairfax",
       state: "VA",
+      country: "US",
       lat: 38.83,
       lng: -77.3,
       numSpots: 3,
@@ -68,6 +71,17 @@ describe("campus helpers", () => {
     expect(mapSchoolRow({ id: schoolId, name: " ", city: "B", state: "C", latitude: 1, longitude: 2 })).toBeNull();
     expect(mapSchoolRow({ id: schoolId, name: "A", city: "", state: "C", latitude: 1, longitude: 2 })).toBeNull();
     expect(mapSchoolRow({ id: schoolId, name: "A", city: "B", state: "", latitude: 1, longitude: 2 })).toBeNull();
+    expect(
+      mapSchoolRow({
+        id: schoolId,
+        name: "A",
+        city: "Tokyo",
+        state: "",
+        country: "JP",
+        latitude: 35.68,
+        longitude: 139.69,
+      })
+    ).toMatchObject({ city: "Tokyo", country: "JP", state: "" });
     expect(mapSchoolRow({ id: schoolId, name: "A", city: "B", state: "C", latitude: 91, longitude: 2 })).toBeNull();
     expect(mapSchoolRow({ id: schoolId, name: "A", city: "B", state: "C", latitude: 1, longitude: -181 })).toBeNull();
     expect(mapSchoolRow({ id: schoolId, name: "A", city: "B", state: "C", latitude: Number.NaN, longitude: 2 })).toBeNull();
@@ -99,7 +113,19 @@ describe("campus helpers", () => {
       likeCount: 2,
       creatorUsername: "skater",
       schoolName: "George Mason University",
+      kind: "street",
     });
+
+    expect(
+      mapSpotRow({
+        id: spotId,
+        name: "Burnside",
+        status: "active",
+        latitude: 45.5,
+        longitude: -122.6,
+        kind: "skatepark",
+      })
+    ).toMatchObject({ kind: "skatepark" });
 
     expect(
       mapSpotRow({
@@ -186,6 +212,7 @@ describe("campus helpers", () => {
         likeCount: 2,
         creatorUsername: "ada",
         schoolName: "George Mason University",
+        kind: "street",
       },
       {
         id: spotId,
@@ -197,6 +224,7 @@ describe("campus helpers", () => {
         likeCount: 0,
         creatorUsername: null,
         schoolName: null,
+        kind: "street",
       },
     ]);
   });

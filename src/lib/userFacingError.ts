@@ -22,6 +22,25 @@ export function toMutationError(error: unknown, fallback: string): string {
   return message;
 }
 
+/** True when UI copy means the user must reconnect before mutating. */
+export function isConnectionRequiredMessage(
+  message: string | null | undefined
+): boolean {
+  if (!message) {
+    return false;
+  }
+  if (message === CONNECTION_REQUIRED_SAVE) {
+    return true;
+  }
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('connection') ||
+    lower.includes('network') ||
+    lower.includes('offline') ||
+    lower.includes('failed to fetch')
+  );
+}
+
 function professionalize(text: string): string {
   return text
     .replace(/try again in a sec\.?/gi, 'Please try again.')

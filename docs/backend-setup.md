@@ -118,13 +118,15 @@ Users enable alerts in Settings → Notifications. The OS permission prompt runs
 
 ## 3. Generate and seed schools
 
-School search includes `k12_public`, `k12_private`, and `higher_ed`. Do not remove K-12 schools. Generate a CSV from supported public data sources with Python 3:
+School search includes US `k12_public` / `k12_private` / `higher_ed` plus non-US `higher_ed`. Do not remove K-12 schools. Apply `supabase/migrations/20261219120000_schools_country.sql` and `20261219121000_search_schools_country.sql` (or re-run `schools_setup.sql` + `school_search_setup.sql`) before seeding international rows.
+
+### US schools (NCES / IPEDS)
 
 ```bash
 python scripts/build_all_us_schools_csv.py --download
 ```
 
-The output must contain `name,city,state,latitude,longitude,type`. Run the seed with server credentials available only in the current terminal. In Windows Command Prompt:
+The output must contain `name,city,state,latitude,longitude,type`. Country defaults to `US` when omitted. Run the seed with server credentials available only in the current terminal. In Windows Command Prompt:
 
 ```cmd
 set "SUPABASE_URL=https://your-project.supabase.co"
@@ -132,7 +134,40 @@ set "SUPABASE_SERVICE_ROLE_KEY=your-service-role-key"
 npm run seed:schools -- --csv all_us_schools.csv
 ```
 
+### Worldwide higher ed (non-US, Wikidata)
+
+Keep existing US school IDs. Build and seed an additive CSV of universities/colleges outside the US:
+
+```bash
+python scripts/build_world_higher_ed_csv.py
+npm run seed:schools -- --csv world_higher_ed_schools.csv
+```
+
+Smoke-test a few countries first with `--countries CA,GB,JP` or `--max-countries 5`. That CSV includes `country` (ISO 3166-1 alpha-2) and `external_key` (`wikidata:Q…`) so re-seeds skip duplicates without wiping `numspots`.
+
 The seeder batches 1,000 rows by default. Use `--batch-size 1` through `5000` only when needed, for example `npm run seed:schools -- --batch-size 500`.
+
+## 3b. Import OSM skateparks (after global schools)
+
+Apply these migrations first (SQL Editor or CLI):
+
+1. `supabase/migrations/20261219150000_skatepark_import_xp.sql` — `spots.kind` / `source` / `external_id` + contribution XP  
+2. `supabase/migrations/20261219160000_fast_osm_skatepark_import.sql` — fast `import_osm_skateparks` RPC (required before seeding at scale)
+
+Skatepark pins are imported from OpenStreetMap (`leisure=skatepark`, plus `leisure=pitch|sports_centre` + `sport=skateboard`). Attribution: **© OpenStreetMap contributors** ([ODbL](https://www.openstreetmap.org/copyright)).
+
+```bash
+# Fetch (full world takes ~5–10 minutes)
+python3 scripts/fetch_osm_skateparks.py --output osm_skateparks.csv
+
+# From repo root, with root .env.local loaded:
+export SUPABASE_URL="…"
+export SUPABASE_SERVICE_ROLE_KEY="…"
+npm run seed:skateparks -- --csv osm_skateparks.csv --dry-run
+npm run seed:skateparks -- --csv osm_skateparks.csv
+```
+
+The seeder calls `import_osm_skateparks` and skips existing `(source, external_id)` so re-runs do not wipe user-contributed photos. Each park gets `kind=skatepark`, empty images, null creator, and the geographically nearest school. Contribution XP: first approved photo +10 (max 3/UTC day); skatepark comments ≥20 chars +2 once per user per park.
 
 ## 4. Verify safely
 

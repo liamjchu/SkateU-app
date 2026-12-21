@@ -2,6 +2,7 @@ import type { School } from '../types/school';
 import type { Spot } from '../types/spot';
 import { getApiUrl } from './api';
 import {
+  NEAREST_SCHOOL_MAX_METERS,
   schoolDistanceMeters,
   sortSchoolsByDistance,
   type NearbyOrigin,
@@ -13,7 +14,23 @@ export const DEFAULT_MAP_CENTER = {
   longitude: -71.4010,
 } as const;
 
-export const ADD_SPOT_NEAREST_SCHOOL_MAX_METERS = 50_000;
+/**
+ * True when coords are still the app bootstrap default (Brown-area placeholder),
+ * not a real campus camera center from school.lat/lng. Spots saved here were
+ * mislabeled as Brown (e.g. "Super pawn bank").
+ */
+export function isUnsetMapCenter(
+  latitude: number,
+  longitude: number
+): boolean {
+  return (
+    Math.abs(latitude - DEFAULT_MAP_CENTER.latitude) < 1e-9 &&
+    Math.abs(longitude - DEFAULT_MAP_CENTER.longitude) < 1e-9
+  );
+}
+
+/** @deprecated Prefer NEAREST_SCHOOL_MAX_METERS from nearbySchools. */
+export const ADD_SPOT_NEAREST_SCHOOL_MAX_METERS = NEAREST_SCHOOL_MAX_METERS;
 
 /** Search pill plus campus chip below the safe area. Offsets banners and camera padding. */
 export const MAP_EXPLORE_CHROME_CONTENT_HEIGHT = 108;
@@ -124,6 +141,10 @@ export function parseMapRouteFocus(
         lng: savedSchool?.lng ?? (hasCoords ? lng : DEFAULT_MAP_CENTER.longitude),
         city: savedSchool?.city ?? firstSearchParam(params.schoolCity) ?? '',
         state: savedSchool?.state ?? firstSearchParam(params.schoolState) ?? '',
+        country:
+          savedSchool?.country ??
+          firstSearchParam(params.schoolCountry)?.toUpperCase() ??
+          'US',
         numSpots:
           savedSchool?.numSpots ??
           (Number.isFinite(schoolNumSpots) ? schoolNumSpots : 0),
@@ -168,6 +189,7 @@ export function schoolToMapParams(school: School): Record<string, string> {
     schoolName: school.name,
     schoolCity: school.city,
     schoolState: school.state,
+    schoolCountry: school.country || 'US',
     schoolNumSpots: school.numSpots.toString(),
   };
 }
@@ -184,6 +206,7 @@ export function schoolFromSpot(spot: Spot): School | null {
     lng: spot.longitude,
     city: spot.city,
     state: spot.state,
+    country: 'US',
     numSpots: 0,
   };
 }

@@ -1,4 +1,9 @@
-import { sanitizeErrorMessage, toMutationError, toUserFacingError } from '../userFacingError';
+import {
+  isConnectionRequiredMessage,
+  sanitizeErrorMessage,
+  toMutationError,
+  toUserFacingError,
+} from '../userFacingError';
 
 describe('user-facing errors', () => {
   it('turns access-token jargon into a log-in prompt', () => {
@@ -32,6 +37,13 @@ describe('user-facing errors', () => {
     expect(toMutationError('failed to fetch', 'Please try again.')).toBe(
       'You need a connection to save this.'
     );
+    expect(isConnectionRequiredMessage('You need a connection to save this.')).toBe(
+      true
+    );
+    expect(isConnectionRequiredMessage('Check your connection and try again.')).toBe(
+      true
+    );
+    expect(isConnectionRequiredMessage('Photo rejected')).toBe(false);
   });
 
   it('turns bearer jargon without expiry into a log-in prompt', () => {

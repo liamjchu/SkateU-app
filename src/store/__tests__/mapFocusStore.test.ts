@@ -8,6 +8,7 @@ const school: School = {
   lng: -71.401,
   city: 'Providence',
   state: 'RI',
+  country: 'US',
   numSpots: 12,
 };
 

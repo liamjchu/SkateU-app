@@ -10,9 +10,15 @@ import {
     type CommentModerationVerdict,
 } from '../../lib/commentModeration';
 import { displayableAvatarUrl } from '../../lib/avatarUrl';
-import { rankFromXp } from '../../lib/xpRank';
-import type { SpotComment } from '../../types/comment';
+import { parseSpotKind } from '../../lib/spotKind';
 import {
+    SKATEPARK_COMMENT_XP_MIN_LENGTH,
+    rankFromXp,
+} from '../../lib/xpRank';
+import type { SpotComment } from '../../types/comment';
+import type { SpotKind } from '../../types/spot';
+import {
+    awardSkateparkComment,
     authUserMessage,
     getSupabaseConfig,
     isHiddenSpotStatus,
@@ -40,7 +46,12 @@ type DatabaseComment = {
   } | null;
 };
 
-type SpotCountRow = { id: string; comments_count?: number; status?: string };
+type SpotCountRow = {
+  id: string;
+  comments_count?: number;
+  status?: string;
+  kind?: string | null;
+};
 
 export const COMMENT_SELECT_COLUMNS =
   'id,spot_id,user_id,parent_comment_id,content,created_at,creator:profiles(username,avatar_url,xp_total)';
@@ -181,7 +192,7 @@ async function readSpotCommentCount(
 ): Promise<SpotCountRow | null> {
   const query = new URL(`${config.url}/rest/v1/spots`);
   query.searchParams.set('id', `eq.${spotId}`);
-  query.searchParams.set('select', 'id,comments_count,status');
+  query.searchParams.set('select', 'id,comments_count,status,kind');
 
   const response = await fetch(query.toString(), {
     headers: supabaseHeaders(config),
@@ -190,6 +201,10 @@ async function readSpotCommentCount(
 
   const rows = (await response.json()) as SpotCountRow[];
   return rows[0] ?? null;
+}
+
+function spotKindFromRow(row: SpotCountRow | null): SpotKind {
+  return parseSpotKind(row?.kind);
 }
 
 async function fetchCommentsByQuery(
@@ -481,6 +496,17 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const countRow = await readSpotCommentCount(config, spotId);
+    if (
+      spotKindFromRow(countRow) === 'skatepark' &&
+      content.trim().length >= SKATEPARK_COMMENT_XP_MIN_LENGTH
+    ) {
+      try {
+        await awardSkateparkComment(config, user.userId, spotId);
+      } catch (error) {
+        console.error('Awarding skatepark comment XP failed:', error);
+      }
+    }
+
     return Response.json(
       {
         comment: mapComment(created),

@@ -17,6 +17,11 @@ export const XP_PER_LIKE_RECEIVED = 5;
 export const XP_PER_COMMENT_RECEIVED = 1;
 export const XP_PER_REWARDED_AD = 5;
 export const REWARDED_ADS_PER_DAY = 3;
+export const XP_PER_SKATEPARK_FIRST_PHOTO = 10;
+export const XP_PER_SKATEPARK_COMMENT = 2;
+export const SKATEPARK_FIRST_PHOTO_PER_DAY = 3;
+/** Min trimmed length for skatepark comment contribution XP. */
+export const SKATEPARK_COMMENT_XP_MIN_LENGTH = 20;
 
 /** Milliseconds until the next UTC midnight (when daily ad claims reset). */
 export function msUntilNextUtcDay(nowMs: number = Date.now()): number {
@@ -204,6 +209,10 @@ export function formatXpEventLine(input: {
       return `${signed} · Watched ad`;
     case 'achievement_unlocked':
       return `${signed} · Achievement unlocked`;
+    case 'skatepark_first_photo':
+      return `${signed} · First photo on${spot || ' a skatepark'}`;
+    case 'skatepark_comment':
+      return `${signed} · Comment on${spot || ' a skatepark'}`;
   }
 }
 
@@ -224,6 +233,12 @@ export function formatXpGainToast(
   }
   if (reason === 'rewarded_ad') {
     return { title, message: 'Thanks for watching' };
+  }
+  if (reason === 'skatepark_first_photo') {
+    return { title, message: 'First skatepark photo' };
+  }
+  if (reason === 'skatepark_comment') {
+    return { title, message: 'Skatepark comment' };
   }
   return { title, message: 'Your spots earned more XP.' };
 }

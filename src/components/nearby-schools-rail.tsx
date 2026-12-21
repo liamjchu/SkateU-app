@@ -6,6 +6,7 @@ import {
   schoolDistanceMeters,
   type NearbyOrigin,
 } from '../lib/nearbySchools';
+import { formatSchoolPlace } from '../lib/schoolPlace';
 import { formatDistanceFromMeters } from '../lib/spotDistance';
 import type { School } from '../types/school';
 import FeedbackPressable from './FeedbackPressable';
@@ -171,7 +172,7 @@ export default function NearbySchoolsRail({
             key={school.id}
             imageUrl={school.spotImageUrl}
             title={school.name}
-            subtitle={`${school.city}, ${school.state}`}
+            subtitle={formatSchoolPlace(school.city, school.state, school.country)}
             meta={
               <View>
                 {origin ? (

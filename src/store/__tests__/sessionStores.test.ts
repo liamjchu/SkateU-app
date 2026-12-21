@@ -13,6 +13,7 @@ const schoolA = {
   lng: -74,
   city: 'New York',
   state: 'NY',
+  country: 'US',
   numSpots: 2,
 };
 

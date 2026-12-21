@@ -21,6 +21,7 @@ function makeSpot(
     imageUris: [],
     city: '',
     state: '',
+    kind: 'street',
     schoolName: schoolId ?? '',
     ...(schoolId ? { schoolId } : {}),
     creatorUsername: null,

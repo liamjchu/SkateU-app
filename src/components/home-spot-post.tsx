@@ -5,6 +5,10 @@ import { useState } from 'react';
 import { colors } from '../constants/colors';
 import { useFontScale } from '../hooks/useFontScale';
 import { formatCompactRelativeTime } from '../lib/relativeTime';
+import {
+  isSystemSkatepark,
+  spotCreatorFallback,
+} from '../lib/spotKind';
 import { openUserProfile } from '../lib/userProfileNavigation';
 import { useAuthStore } from '../store/authStore';
 import type { Spot } from '../types/spot';
@@ -52,6 +56,10 @@ export default function HomeSpotPost({
 }: HomeSpotPostProps) {
   const liked = spot.likedByUser === true;
   const imageUris = spot.imageUris.filter((uri) => uri.length > 0);
+  const systemPark = isSystemSkatepark(spot);
+  const creatorUserId = systemPark ? null : spot.creatorUserId;
+  const creatorUsername = systemPark ? null : spot.creatorUsername;
+  const creatorFallback = spotCreatorFallback(spot, 'A skater');
   const router = useGuardedRouter();
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
   const { width } = useWindowDimensions();
@@ -84,20 +92,16 @@ export default function HomeSpotPost({
       {immersive ? (
         <View className="px-4 pb-3 pt-4">
           <View className="flex-row items-center">
-            {spot.creatorUserId ? (
+            {creatorUserId ? (
               <FeedbackPressable
                 haptic="selection"
                 onPress={() => {
-                  openUserProfile(
-                    router,
-                    spot.creatorUserId as string,
-                    currentUserId
-                  );
+                  openUserProfile(router, creatorUserId, currentUserId);
                 }}
                 accessibilityRole="link"
                 accessibilityLabel={
-                  spot.creatorUsername
-                    ? `Open @${spot.creatorUsername}'s profile`
+                  creatorUsername
+                    ? `Open @${creatorUsername}'s profile`
                     : 'Open profile'
                 }
               >
@@ -110,16 +114,16 @@ export default function HomeSpotPost({
               </FeedbackPressable>
             ) : (
               <ProfileAvatar
-                uri={spot.creatorAvatarUrl}
+                uri={systemPark ? null : spot.creatorAvatarUrl}
                 size={28}
                 iconSize={12}
-                rank={spot.creatorRank}
+                rank={systemPark ? undefined : spot.creatorRank}
               />
             )}
             <CreatorAttribution
-              userId={spot.creatorUserId}
-              username={spot.creatorUsername}
-              fallback="A skater"
+              userId={creatorUserId}
+              username={creatorUsername}
+              fallback={creatorFallback}
               suffix={spotAttributionSuffix(spot)}
               numberOfLines={2}
               className="ml-2 min-w-0 flex-1 font-outfit-semibold text-sm text-ink"
@@ -174,20 +178,16 @@ export default function HomeSpotPost({
       <View className={immersive ? 'px-4 pt-3' : 'px-4 pt-4'}>
         {immersive ? null : (
           <View className="flex-row items-center">
-            {spot.creatorUserId ? (
+            {creatorUserId ? (
               <FeedbackPressable
                 haptic="selection"
                 onPress={() => {
-                  openUserProfile(
-                    router,
-                    spot.creatorUserId as string,
-                    currentUserId
-                  );
+                  openUserProfile(router, creatorUserId, currentUserId);
                 }}
                 accessibilityRole="link"
                 accessibilityLabel={
-                  spot.creatorUsername
-                    ? `Open @${spot.creatorUsername}'s profile`
+                  creatorUsername
+                    ? `Open @${creatorUsername}'s profile`
                     : 'Open profile'
                 }
               >
@@ -200,16 +200,16 @@ export default function HomeSpotPost({
               </FeedbackPressable>
             ) : (
               <ProfileAvatar
-                uri={spot.creatorAvatarUrl}
+                uri={systemPark ? null : spot.creatorAvatarUrl}
                 size={16}
                 iconSize={10}
-                rank={spot.creatorRank}
+                rank={systemPark ? undefined : spot.creatorRank}
               />
             )}
             <CreatorAttribution
-              userId={spot.creatorUserId}
-              username={spot.creatorUsername}
-              fallback="A skater"
+              userId={creatorUserId}
+              username={creatorUsername}
+              fallback={creatorFallback}
               suffix={spotAttributionSuffix(spot)}
               numberOfLines={2}
               className="ml-1.5 min-w-0 flex-1 font-outfit-medium text-sm text-muted"

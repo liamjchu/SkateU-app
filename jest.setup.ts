@@ -3,6 +3,8 @@ jest.mock('@sentry/react-native', () => ({
   wrap: (component: unknown) => component,
   setUser: jest.fn(),
   setTag: jest.fn(),
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
 }));
 
 if (!process.env.EXPO_PUBLIC_POSTHOG_API_KEY) {

@@ -2,7 +2,7 @@
   "expo": {
     "name": "SkateU",
     "slug": "SkateU",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon.png",
     "scheme": "skateu",
@@ -99,6 +99,7 @@
         {
           "iosAppId": "ca-app-pub-2499014686169736~2693568673",
           "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "SkateU uses this identifier to show you relevant ads when you choose to watch an ad for XP.",
           "skAdNetworkItems": [
             "cstr6suwn9.skadnetwork",
@@ -159,7 +160,9 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/287facf0-3455-4006-bf2d-efa129871fa1"
+      "url": "https://u.expo.dev/287facf0-3455-4006-bf2d-efa129871fa1",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 5000
     },
     "experiments": {
       "typedRoutes": true,
@@ -171,5 +174,11 @@
         "projectId": "287facf0-3455-4006-bf2d-efa129871fa1"
       }
     }
+  },
+  "react-native-google-mobile-ads": {
+    "android_app_id": "ca-app-pub-3940256099942544~3347511713",
+    "ios_app_id": "ca-app-pub-2499014686169736~2693568673",
+    "delay_app_measurement_init": true,
+    "user_tracking_usage_description": "SkateU uses this identifier to show you relevant ads when you choose to watch an ad for XP."
   }
 }

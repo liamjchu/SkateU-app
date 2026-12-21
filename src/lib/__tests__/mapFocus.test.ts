@@ -4,6 +4,7 @@ import {
     ADD_SPOT_NEAREST_SCHOOL_MAX_METERS,
     DEFAULT_MAP_CENTER,
     densestSchool,
+    isUnsetMapCenter,
     MAP_EXPLORE_CHROME_CONTENT_HEIGHT,
     mapExploreChromeContentHeight,
     nearestSchool,
@@ -25,6 +26,7 @@ function makeSchool(
     lng,
     city: 'New York',
     state: 'NY',
+    country: 'US',
     numSpots,
   };
 }
@@ -39,6 +41,7 @@ function makeSpot(overrides: Partial<Spot> = {}): Spot {
     imageUris: [],
     city: 'Providence',
     state: 'RI',
+    kind: 'street',
     schoolName: 'Brown',
     schoolId: 'brown',
     creatorUsername: null,
@@ -69,6 +72,20 @@ describe('densestSchool', () => {
         makeSchool('c', 9),
       ])?.id
     ).toBe('a');
+  });
+});
+
+describe('isUnsetMapCenter', () => {
+  it('detects the bootstrap Brown placeholder only', () => {
+    expect(
+      isUnsetMapCenter(
+        DEFAULT_MAP_CENTER.latitude,
+        DEFAULT_MAP_CENTER.longitude
+      )
+    ).toBe(true);
+    // Real Brown campus coords from schools.lat/lng differ from the placeholder.
+    expect(isUnsetMapCenter(41.82617, -71.40385)).toBe(false);
+    expect(isUnsetMapCenter(33.725, -117.989)).toBe(false);
   });
 });
 

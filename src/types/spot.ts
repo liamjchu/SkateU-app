@@ -1,5 +1,7 @@
 import type { XpRank } from './xp'
 
+export type SpotKind = 'street' | 'skatepark'
+
 export type Spot = {
   id: string
   name: string
@@ -9,6 +11,10 @@ export type Spot = {
   imageUris: string[]
   city: string
   state: string
+  // street = user street spots; skatepark = dedicated park (often OSM).
+  kind: SpotKind
+  // Import provenance (e.g. osm). Null/undefined for user-created spots.
+  source?: string | null
   // The name of the school this spot belongs to. Empty string when unknown.
   schoolName: string
   schoolId?: string
@@ -47,14 +53,19 @@ export type SpotMediaItem =
   | { kind: 'new'; asset: SpotImageAsset }
 
 export type NewSpotInput = {
+  /** Empty when no campus is within range; server labels by town/region. */
   schoolId: string
   name: string
   description: string
   latitude: number
   longitude: number
   images: SpotImageAsset[]
-  /** Optional normalized USPS state from reverse geocode. */
+  /** Town/city from reverse geocode (required when schoolId is empty). */
+  city?: string | null
+  /** Region/state from reverse geocode. */
   state?: string | null
+  /** Country name from reverse geocode (non-US place labels). */
+  country?: string | null
 }
 
 export type UpdateSpotInput = {

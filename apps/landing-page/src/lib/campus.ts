@@ -12,10 +12,13 @@ export type CampusSchool = {
   name: string;
   city: string;
   state: string;
+  country: string;
   lat: number;
   lng: number;
   numSpots: number;
 };
+
+export type CampusSpotKind = "street" | "skatepark";
 
 export type CampusSpot = {
   id: string;
@@ -27,18 +30,30 @@ export type CampusSpot = {
   likeCount: number;
   creatorUsername: string | null;
   schoolName?: string | null;
+  kind: CampusSpotKind;
 };
 
 export function isSchoolId(value: string): boolean {
   return SCHOOL_ID_PATTERN.test(value);
 }
 
-export function formatPlace(city: string, state: string): string {
-  if (city && state) {
-    return `${city}, ${state}`;
+export function formatPlace(
+  city: string,
+  state: string,
+  country: string = "US"
+): string {
+  const trimmedCity = city.trim();
+  const trimmedState = state.trim();
+  const trimmedCountry = country.trim().toUpperCase() || "US";
+
+  if (trimmedCountry === "US") {
+    if (trimmedCity && trimmedState) {
+      return `${trimmedCity}, ${trimmedState}`;
+    }
+    return trimmedCity || trimmedState;
   }
 
-  return city || state;
+  return [trimmedCity, trimmedState, trimmedCountry].filter(Boolean).join(", ");
 }
 
 export function spotCountLabel(count: number): string {
@@ -79,11 +94,25 @@ export function mapSchoolRow(value: unknown): CampusSchool | null {
   const id = readString(value.id);
   const name = readString(value.name);
   const city = readString(value.city);
-  const state = readString(value.state);
+  const stateValue = typeof value.state === "string" ? value.state.trim() : "";
+  const countryRaw = readString(value.country);
+  const country =
+    countryRaw && /^[A-Za-z]{2}$/.test(countryRaw)
+      ? countryRaw.toUpperCase()
+      : "US";
   const lat = readCoordinate(value.latitude, -90, 90);
   const lng = readCoordinate(value.longitude, -180, 180);
 
-  if (!id || !isSchoolId(id) || !name || !city || !state || lat === null || lng === null) {
+  // US rows always have a state code; international rows may have an empty state.
+  if (
+    !id ||
+    !isSchoolId(id) ||
+    !name ||
+    !city ||
+    (country === "US" && !stateValue) ||
+    lat === null ||
+    lng === null
+  ) {
     return null;
   }
 
@@ -91,7 +120,8 @@ export function mapSchoolRow(value: unknown): CampusSchool | null {
     id,
     name,
     city,
-    state,
+    state: stateValue,
+    country,
     lat,
     lng,
     numSpots: readCount(value.numspots),
@@ -122,6 +152,7 @@ export function mapSpotRow(value: unknown): CampusSpot | null {
     likeCount: readCount(value.likes_count),
     creatorUsername: readCreatorUsername(value.creator),
     schoolName: readSchoolName(value.schools),
+    kind: value.kind === "skatepark" ? "skatepark" : "street",
   };
 }
 
@@ -230,5 +261,6 @@ function readClientSpot(value: unknown): CampusSpot | null {
     likeCount: readCount(value.likeCount),
     creatorUsername: readString(value.creatorUsername),
     schoolName: readString(value.schoolName),
+    kind: value.kind === "skatepark" ? "skatepark" : "street",
   };
 }

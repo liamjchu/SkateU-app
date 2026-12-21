@@ -20,6 +20,7 @@ const school = {
   lng: -74,
   city: 'New York',
   state: 'NY',
+  country: 'US',
   numSpots: 3,
 };
 
@@ -32,6 +33,8 @@ const spot = {
   imageUris: ['https://example.com/a.jpg'],
   city: 'Boulder',
   state: 'CO',
+  country: 'US',
+  kind: 'street' as const,
   schoolName: 'CU',
   creatorUsername: 'jane',
   creatorAvatarUrl: null,

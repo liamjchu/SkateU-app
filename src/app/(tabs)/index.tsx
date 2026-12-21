@@ -45,6 +45,7 @@ import {
 } from '../../lib/homeLogoTap';
 import { openSchoolOnMap, openSpotOnMap } from '../../lib/mapNavigation';
 import { prefetchRemoteImages } from '../../lib/prefetchRemoteImages';
+import { formatSchoolPlace } from '../../lib/schoolPlace';
 import { toMutationError, toUserFacingError } from '../../lib/userFacingError';
 import { guardedNavigate, useGuardedRouter } from '../../lib/navigationGuard';
 import {
@@ -341,12 +342,7 @@ export default function HomeScreen() {
   }, [router, upsertSchool]);
 
   const handleRecentSpotPress = (spot: Spot) => {
-    if (!openSpotOnMap(router, spot)) {
-      Alert.alert(
-        'Campus map unavailable',
-        'This spot is not tied to a campus, so there is no map to open.'
-      );
-    }
+    openSpotOnMap(router, spot);
   };
 
   const handleLikeSpot = async (spot: Spot) => {
@@ -532,7 +528,11 @@ export default function HomeScreen() {
                 key={school.id}
                 imageUrl={school.spotImageUrl}
                 title={school.name}
-                subtitle={`${school.city}, ${school.state}`}
+                subtitle={formatSchoolPlace(
+                  school.city,
+                  school.state,
+                  school.country
+                )}
                 meta={
                   <SchoolSpotCount
                     count={school.numSpots}

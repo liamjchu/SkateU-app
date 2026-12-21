@@ -14,7 +14,13 @@ export async function GET(request: Request) {
     const schools = await searchSchools(query);
 
     return NextResponse.json({
-      schools: schools.map(({ id, name, city, state }) => ({ id, name, city, state })),
+      schools: schools.map(({ id, name, city, state, country }) => ({
+        id,
+        name,
+        city,
+        state,
+        country,
+      })),
     });
   } catch {
     return NextResponse.json({ error: "School search is unavailable." }, { status: 500 });

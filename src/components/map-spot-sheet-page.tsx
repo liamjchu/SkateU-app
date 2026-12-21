@@ -5,6 +5,11 @@ import { colors } from '../constants/colors';
 import { useFontScale } from '../hooks/useFontScale';
 import { openSpotDirections } from '../lib/openSpotDirections';
 import { formatRelativeTime } from '../lib/relativeTime';
+import {
+  canContributeSkateparkPhotos,
+  isSystemSkatepark,
+  spotCreatorFallback,
+} from '../lib/spotKind';
 import { openUserProfile } from '../lib/userProfileNavigation';
 import { useAuthStore } from '../store/authStore';
 import type { Spot } from '../types/spot';
@@ -27,6 +32,7 @@ type MapSpotSheetPageProps = {
   onOpenComments: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onContributePhotos?: () => void;
   onReportProblem: () => void;
   onRequestRemoval: () => void;
   onBlockCreator?: () => void;
@@ -63,6 +69,7 @@ export default function MapSpotSheetPage({
   onOpenComments,
   onEdit,
   onDelete,
+  onContributePhotos,
   onReportProblem,
   onRequestRemoval,
   onBlockCreator,
@@ -70,8 +77,20 @@ export default function MapSpotSheetPage({
   const liked = spot.likedByUser === true;
   const imageUris = spot.imageUris.filter((uri) => uri.length > 0);
   const timeLabel = spotTimeLabel(spot);
+  const systemPark = isSystemSkatepark(spot);
+  const creatorUserId = systemPark ? null : spot.creatorUserId;
+  const creatorUsername = systemPark ? null : spot.creatorUsername;
+  const creatorFallback = spotCreatorFallback(spot, 'Deleted User');
   const router = useGuardedRouter();
   const currentUserId = useAuthStore((state) => state.user?.id ?? null);
+  const showContributePhotos =
+    Boolean(onContributePhotos) &&
+    canContributeSkateparkPhotos({
+      kind: spot.kind,
+      source: spot.source,
+      creatorUserId: spot.creatorUserId,
+      imageCount: imageUris.length,
+    });
   const body = (
     <MapSpotSheetBody
       spot={spot}
@@ -81,9 +100,11 @@ export default function MapSpotSheetPage({
       wasReported={wasReported}
       canShowRemoval={canShowRemoval}
       deletingSpotId={deletingSpotId}
+      showContributePhotos={showContributePhotos}
       onOpenFullscreen={onOpenFullscreen}
       onEdit={onEdit}
       onDelete={onDelete}
+      onContributePhotos={onContributePhotos}
       onReportProblem={onReportProblem}
       onRequestRemoval={onRequestRemoval}
       onBlockCreator={onBlockCreator}
@@ -120,20 +141,16 @@ export default function MapSpotSheetPage({
             </Text>
           ) : null}
           <View className="mt-1 flex-row items-center">
-            {spot.creatorUserId ? (
+            {creatorUserId ? (
               <FeedbackPressable
                 haptic="selection"
                 onPress={() => {
-                  openUserProfile(
-                    router,
-                    spot.creatorUserId as string,
-                    currentUserId
-                  );
+                  openUserProfile(router, creatorUserId, currentUserId);
                 }}
                 accessibilityRole="link"
                 accessibilityLabel={
-                  spot.creatorUsername
-                    ? `Open @${spot.creatorUsername}'s profile`
+                  creatorUsername
+                    ? `Open @${creatorUsername}'s profile`
                     : 'Open profile'
                 }
               >
@@ -146,16 +163,16 @@ export default function MapSpotSheetPage({
               </FeedbackPressable>
             ) : (
               <ProfileAvatar
-                uri={spot.creatorAvatarUrl}
+                uri={systemPark ? null : spot.creatorAvatarUrl}
                 size={16}
                 iconSize={10}
-                rank={spot.creatorRank}
+                rank={systemPark ? undefined : spot.creatorRank}
               />
             )}
             <CreatorAttribution
-              userId={spot.creatorUserId}
-              username={spot.creatorUsername}
-              fallback="Deleted User"
+              userId={creatorUserId}
+              username={creatorUsername}
+              fallback={creatorFallback}
               suffix={timeLabel ? ` · ${timeLabel}` : ''}
               numberOfLines={2}
               className="ml-1.5 min-w-0 flex-1 font-outfit-medium text-sm text-muted"
@@ -227,9 +244,11 @@ function MapSpotSheetBody({
   wasReported,
   canShowRemoval,
   deletingSpotId,
+  showContributePhotos = false,
   onOpenFullscreen,
   onEdit,
   onDelete,
+  onContributePhotos,
   onReportProblem,
   onRequestRemoval,
   onBlockCreator,
@@ -241,9 +260,11 @@ function MapSpotSheetBody({
   wasReported: boolean;
   canShowRemoval: boolean;
   deletingSpotId: string | null;
+  showContributePhotos?: boolean;
   onOpenFullscreen: (photoIndex: number) => void;
   onEdit: () => void;
   onDelete: () => void;
+  onContributePhotos?: () => void;
   onReportProblem: () => void;
   onRequestRemoval: () => void;
   onBlockCreator?: () => void;
@@ -265,17 +286,43 @@ function MapSpotSheetBody({
           <FeedbackPressable
             haptic="light"
             disablePressScale
-            onPress={() => onOpenFullscreen(0)}
+            onPress={() => {
+              if (showContributePhotos && onContributePhotos) {
+                onContributePhotos();
+                return;
+              }
+              onOpenFullscreen(0);
+            }}
             className="mt-3 h-36 items-center justify-center rounded-2xl bg-surface-soft"
             accessibilityRole="button"
-            accessibilityLabel={`Open full screen view of ${spot.name}`}
+            accessibilityLabel={
+              showContributePhotos
+                ? `Add photos to ${spot.name}`
+                : `Open full screen view of ${spot.name}`
+            }
           >
             <Feather name="image" size={22} color={colors.muted} />
             <Text className="mt-2 font-outfit-medium text-sm text-muted">
-              No photo yet
+              {showContributePhotos ? 'Add the first photo' : 'No photo yet'}
             </Text>
           </FeedbackPressable>
         )}
+
+        {showContributePhotos && onContributePhotos && imageUris.length > 0 ? (
+          <FeedbackPressable
+            haptic="light"
+            onPress={onContributePhotos}
+            disabled={deletingSpotId !== null}
+            className="mt-3 min-h-12 flex-row flex-wrap items-center justify-center rounded-2xl bg-accent px-3 py-3"
+            accessibilityLabel={`Add photos to ${spot.name}`}
+            accessibilityRole="button"
+          >
+            <Feather name="camera" size={16} color={colors.brand} />
+            <Text className="ml-2 font-outfit-semibold text-sm text-brand">
+              Add photos
+            </Text>
+          </FeedbackPressable>
+        ) : null}
 
         {spot.description.trim().length > 0 ? (
           <FeedbackPressable

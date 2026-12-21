@@ -8,10 +8,10 @@
 --
 -- Matching:
 --   1. name/city ILIKE %query% (backslash-escaped)
---   2. exact 2-letter state code (RI, CA) — not a substring of state/name
+--   2. exact 2-letter state or country code (RI, CA, GB, JP)
 --   3. light typos when the query is at least 4 characters
 -- Ranking: exact name, name prefix, name word, name contains, city,
---          exact state, then fuzzy; ties break on numspots desc, name asc.
+--          exact state/country, then fuzzy; ties break on numspots desc, name asc.
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -76,6 +76,7 @@ returns table (
   name public.schools.name%type,
   city public.schools.city%type,
   state public.schools.state%type,
+  country public.schools.country%type,
   latitude public.schools.latitude%type,
   longitude public.schools.longitude%type,
   numspots public.schools.numspots%type,
@@ -108,6 +109,7 @@ as $$
     s.name,
     s.city,
     s.state,
+    s.country,
     s.latitude,
     s.longitude,
     s.numspots,
@@ -121,7 +123,10 @@ as $$
       or s.city ilike '%' || e.like_query || '%' escape chr(92)
       or (
         char_length(e.query) = 2
-        and s.state = upper(e.query)
+        and (
+          s.state = upper(e.query)
+          or s.country = upper(e.query)
+        )
       )
       or (
         char_length(e.query) >= 4
@@ -139,7 +144,8 @@ as $$
       when s.name ilike '%' || e.like_query || '%' escape chr(92) then 4
       when s.city ilike e.like_query || '%' escape chr(92)
         or s.city ilike '%' || e.like_query || '%' escape chr(92) then 5
-      when char_length(e.query) = 2 and s.state = upper(e.query) then 6
+      when char_length(e.query) = 2
+        and (s.state = upper(e.query) or s.country = upper(e.query)) then 6
       else 7
     end,
     s.numspots desc,

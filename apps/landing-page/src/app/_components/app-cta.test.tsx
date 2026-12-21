@@ -22,6 +22,9 @@ describe("AppCta", () => {
     );
 
     expect(container.textContent).toContain("Get SkateU on your phone");
+    expect(container.textContent).toContain(
+      "In the app you can explore the map, add spots, and share photos."
+    );
     expect(link?.textContent).toContain("Download on the App Store");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(container.querySelector('form[aria-label="Request Android beta access"]')).not.toBeNull();

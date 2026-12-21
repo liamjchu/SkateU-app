@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import { colors } from '../constants/colors';
 import { prefetchRemoteImages } from '../lib/prefetchRemoteImages';
+import { formatSchoolPlace } from '../lib/schoolPlace';
 import type { School } from '../types/school';
 import FeedbackPressable from './FeedbackPressable';
 import HomeRailCard, { HomeRailScroller } from './home-rail-card';
@@ -48,7 +49,7 @@ export default function HomeSchoolStories({
             key={school.id}
             imageUrl={school.spotImageUrl}
             title={school.name}
-            subtitle={`${school.city}, ${school.state}`}
+            subtitle={formatSchoolPlace(school.city, school.state, school.country)}
             meta={
               <SchoolSpotCount count={school.numSpots} type={school.type} />
             }

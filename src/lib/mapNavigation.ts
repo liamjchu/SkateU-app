@@ -18,11 +18,9 @@ export function openSchoolOnMap(router: Router, school: School): void {
 }
 
 export function openSpotOnMap(router: Router, spot: Spot): boolean {
-  if (!spot.schoolId) {
-    return false;
+  if (spot.schoolId) {
+    captureAnalyticsEvent('school_opened', { school_id: spot.schoolId });
   }
-
-  captureAnalyticsEvent('school_opened', { school_id: spot.schoolId });
   useMapFocusStore.getState().setSpotFocus(spot);
   guardedNavigate(`map-spot:${spot.id}`, () => {
     router.navigate({

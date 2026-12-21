@@ -19,8 +19,10 @@ export class CampusDataError extends Error {
 }
 
 const VISIBLE_SPOT_STATUSES = "in.(active,under_review)";
+// Hint the creator FK so PostgREST does not confuse it with the many-to-many
+// path through spot_contribution_awards (PGRST201).
 const SPOT_SELECT =
-  "id,name,description,latitude,longitude,image_urls,likes_count,status,creator:profiles(username),schools(name)";
+  "id,name,description,latitude,longitude,image_urls,kind,likes_count,status,creator:profiles!spots_created_by_profile_fkey(username),schools(name)";
 
 export async function searchSchools(query: string): Promise<CampusSchool[]> {
   const trimmed = query.trim().slice(0, 80);
@@ -46,7 +48,7 @@ export async function getSchool(id: string): Promise<CampusSchool | null> {
   const rows = mapRows(
     await getJson("/rest/v1/schools", {
       id: `eq.${id}`,
-      select: "id,name,city,state,latitude,longitude,numspots",
+      select: "id,name,city,state,country,latitude,longitude,numspots",
     }),
     mapSchoolRow
   );
@@ -57,7 +59,7 @@ export async function getSchool(id: string): Promise<CampusSchool | null> {
 export async function getPopularSchool(): Promise<CampusSchool | null> {
   const rows = mapRows(
     await getJson("/rest/v1/schools", {
-      select: "id,name,city,state,latitude,longitude,numspots",
+      select: "id,name,city,state,country,latitude,longitude,numspots",
       order: "numspots.desc,id.asc",
       limit: "1",
     }),

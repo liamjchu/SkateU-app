@@ -29,6 +29,7 @@ function makeDraft(overrides: Partial<SpotDraft> = {}): SpotDraft {
     images: [{ uri: 'file:///cover.jpg' }],
     status: 'draft',
     lastError: null,
+    pendingSync: false,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-02T00:00:00.000Z',
     ...overrides,

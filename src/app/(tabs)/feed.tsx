@@ -251,12 +251,7 @@ export default function FeedScreen() {
   };
 
   const handleViewMap = (spot: Spot) => {
-    if (!openSpotOnMap(router, spot)) {
-      Alert.alert(
-        'Campus map unavailable',
-        'This spot is not tied to a campus, so there is no map to open.'
-      );
-    }
+    openSpotOnMap(router, spot);
   };
 
   const handleViewMapFromFullscreen = (spot: Spot) => {

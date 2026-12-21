@@ -24,8 +24,33 @@ type CreateMapLibreMapOptions = {
   zoom?: number;
 };
 
+/** Minimal style so the map canvas + markers work when tile CDNs are offline. */
+export const OFFLINE_MAP_STYLE_JSON = JSON.stringify({
+  version: 8,
+  name: 'SkateU Offline Base',
+  sources: {},
+  layers: [
+    {
+      id: 'background',
+      type: 'background',
+      paint: { 'background-color': '#1C1718' },
+    },
+  ],
+});
+
+// Critical MapLibre layout CSS inlined so the WebView does not depend on the
+// CSS CDN for marker positioning when the OS has a cached JS bundle.
+const MAPLIBRE_CRITICAL_CSS = `
+    .maplibregl-map{position:relative;width:100%;height:100%;}
+    .maplibregl-canvas-container{position:absolute;inset:0;}
+    .maplibregl-canvas{position:absolute;left:0;top:0;}
+    .maplibregl-ctrl-attrib{display:none;}
+    .maplibregl-marker{position:absolute;top:0;left:0;will-change:transform;}
+`;
+
 export function getMapLibreHeadTags(): string {
   return `
+    <style>${MAPLIBRE_CRITICAL_CSS}</style>
     <link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" />`;
 }
 
@@ -51,6 +76,8 @@ export function getMapLibreLoaderScript(): string {
             }
             var script = document.createElement('script');
             script.src = urls[index];
+            // Help WKWebView keep a disk-cached copy for later offline opens.
+            script.crossOrigin = 'anonymous';
             script.onload = function () {
               if (typeof maplibregl === 'undefined') {
                 loadNext(index + 1);
@@ -74,7 +101,8 @@ export function getMapLibreBaseCss(): string {
     .maplibregl-canvas { outline: none; }
     .maplibregl-marker { background: none; border: none; }
     #map:not(.satellite) .maplibregl-canvas { filter: brightness(.9); }
-    #map.satellite .maplibregl-canvas { filter: brightness(.8); }`;
+    #map.satellite .maplibregl-canvas { filter: brightness(.8); }
+    #map.tiles-degraded .maplibregl-canvas { filter: none; }`;
 }
 
 export function getCreateMapLibreMapScript({
@@ -96,9 +124,11 @@ export function getCreateMapLibreMapScript({
           mapElement.classList.toggle('satellite', window.currentLayer === 'satellite');
         }
 
+        // Start on an offline-safe empty style so markers still render when
+        // OpenFreeMap/Esri are unreachable; upgrade to the live style when possible.
         window.map = new maplibregl.Map({
           container: 'map',
-          style: '${OPENFREEMAP_STYLE_URL}',
+          style: ${OFFLINE_MAP_STYLE_JSON},
           center: [${longitude}, ${latitude}],
           zoom: ${zoom},
           minZoom: 2,
@@ -111,7 +141,18 @@ export function getCreateMapLibreMapScript({
           touchPitch: false,
         });
 
+        window._skateuTilesDegraded = false;
         window.map.on('error', function () {
+          if (!window._skateuTilesDegraded) {
+            window._skateuTilesDegraded = true;
+            if (mapElement) {
+              mapElement.classList.add('tiles-degraded');
+            }
+            window.postToNative({
+              type: 'TILE_DEGRADED',
+              message: 'Map tiles unavailable. Showing pins on a blank map.',
+            });
+          }
           window.postToNative({
             type: 'TILE_ERROR',
             message: 'Map tiles could not be loaded.',
@@ -225,8 +266,42 @@ export function getCreateMapLibreMapScript({
           window.postMapBearing();
         });
 
+        window.tryLoadLiveMapStyle = function () {
+          if (!window.map || typeof window.map.setStyle !== 'function') return;
+          fetch('${OPENFREEMAP_STYLE_URL}')
+            .then(function (response) {
+              if (!response.ok) {
+                throw new Error('style unavailable');
+              }
+              return response.json();
+            })
+            .then(function (style) {
+              window._skateuTilesDegraded = false;
+              if (mapElement) {
+                mapElement.classList.remove('tiles-degraded');
+              }
+              window.map.setStyle(style);
+              window.map.once('idle', function () {
+                window.ensureSatelliteOverlay();
+                if (window.currentLayer === 'satellite') {
+                  window.setMapLayer('satellite');
+                }
+              });
+            })
+            .catch(function () {
+              window._skateuTilesDegraded = true;
+              if (mapElement) {
+                mapElement.classList.add('tiles-degraded');
+              }
+              window.postToNative({
+                type: 'TILE_DEGRADED',
+                message: 'Map tiles unavailable. Showing pins on a blank map.',
+              });
+            });
+        };
+
         window.onMapReady(function () {
-          window.ensureSatelliteOverlay();
+          window.tryLoadLiveMapStyle();
           window.postMapBearing();
         });
 `;
