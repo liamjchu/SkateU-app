@@ -17,7 +17,8 @@ export const FALLBACK_REWARDED_TEST_UNIT_ID =
   'ca-app-pub-3940256099942544/1712485313';
 
 function hasNativeAdsModule(): boolean {
-  if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
+  // Android closed testing ships without ads; do not touch the native module.
+  if (Platform.OS !== 'ios') {
     return false;
   }
   // Prefer probing the native module before require() so a missing link

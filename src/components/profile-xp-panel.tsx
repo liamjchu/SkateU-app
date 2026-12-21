@@ -17,7 +17,8 @@ type ProfileXpPanelProps = {
 export default function ProfileXpPanel({ xpTotal }: ProfileXpPanelProps) {
   const progress = rankProgress(xpTotal);
   const progressLabel = formatXpToNextLabel(xpTotal);
-  const adsSupported = Platform.OS === 'ios' || Platform.OS === 'android';
+  // Rewarded ads are iOS-only for now (Android closed testing ships without ads).
+  const adsSupported = Platform.OS === 'ios';
   const [adsReadyToMount, setAdsReadyToMount] = useState(false);
 
   useEffect(() => {

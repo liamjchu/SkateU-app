@@ -13,7 +13,7 @@ import {
  * Parent should only mount this after the tab transition has settled.
  */
 export default function ProfileRewardedAdCta() {
-  const adsSupported = Platform.OS === 'ios' || Platform.OS === 'android';
+  const adsSupported = Platform.OS === 'ios';
   const {
     canShowCta,
     adsRemaining,

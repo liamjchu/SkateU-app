@@ -14,16 +14,7 @@ import {
 export const PRODUCTION_REWARDED_AD_UNIT_ID_IOS =
   'ca-app-pub-2499014686169736/6132626941';
 
-/**
- * Android rewarded unit. Override with EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID
- * once the Android app exists in AdMob. Falls back to the iOS unit id only so
- * the UI path stays wired; create a real Android unit for production fill.
- */
-export const PRODUCTION_REWARDED_AD_UNIT_ID_ANDROID =
-  process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_UNIT_ID?.trim() ||
-  PRODUCTION_REWARDED_AD_UNIT_ID_IOS;
-
-/** @deprecated Prefer platform-specific constants. */
+/** @deprecated Prefer PRODUCTION_REWARDED_AD_UNIT_ID_IOS. */
 export const PRODUCTION_REWARDED_AD_UNIT_ID = PRODUCTION_REWARDED_AD_UNIT_ID_IOS;
 
 const ACTIVE_WAIT_TIMEOUT_MS = 3_000;
@@ -31,14 +22,16 @@ const ACTIVE_WAIT_TIMEOUT_MS = 3_000;
 const ATT_PROMPT_DELAY_MS = 800;
 
 export function getRewardedAdUnitId(): string {
+  if (Platform.OS !== 'ios') {
+    return FALLBACK_REWARDED_TEST_UNIT_ID;
+  }
+
   if (__DEV__) {
     const ads = getGoogleMobileAds();
     return ads?.TestIds.REWARDED ?? FALLBACK_REWARDED_TEST_UNIT_ID;
   }
 
-  return Platform.OS === 'android'
-    ? PRODUCTION_REWARDED_AD_UNIT_ID_ANDROID
-    : PRODUCTION_REWARDED_AD_UNIT_ID_IOS;
+  return PRODUCTION_REWARDED_AD_UNIT_ID_IOS;
 }
 
 function waitForAppActive(): Promise<void> {
@@ -74,6 +67,10 @@ let initializePromise: Promise<void> | null = null;
  * Call from a user gesture / after navigation settles — never on app startup.
  */
 export function initializeAdMob(): Promise<void> {
+  if (Platform.OS !== 'ios') {
+    return Promise.reject(new Error('Rewarded ads are not enabled on this platform.'));
+  }
+
   if (initializePromise) {
     return initializePromise;
   }
