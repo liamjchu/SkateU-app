@@ -8,16 +8,24 @@ import {
   REWARDED_ADS_PER_DAY,
 } from '../lib/xpRank';
 
+type ProfileRewardedAdCtaProps = {
+  /** Start a load as soon as daily status is known. Only set after a tap. */
+  autoLoad?: boolean;
+};
+
 /**
  * Isolated from the XP bar so a native AdMob failure cannot take down Profile.
- * Parent should only mount this after the tab transition has settled.
+ * Parent must only mount this after an explicit user tap — never on tab open.
  */
-export default function ProfileRewardedAdCta() {
+export default function ProfileRewardedAdCta({
+  autoLoad = false,
+}: ProfileRewardedAdCtaProps) {
   const adsSupported = Platform.OS === 'ios';
   const {
     canShowCta,
     adsRemaining,
     statusReady,
+    isLoaded,
     isLoading,
     isShowing,
     loadFailed,
@@ -31,6 +39,28 @@ export default function ProfileRewardedAdCta() {
   const showCapTimer = adsSupported && statusReady && adsRemaining <= 0;
 
   useEffect(() => {
+    if (
+      !autoLoad ||
+      !statusReady ||
+      adsRemaining <= 0 ||
+      isLoaded ||
+      isLoading ||
+      isShowing
+    ) {
+      return;
+    }
+    retryLoad();
+  }, [
+    adsRemaining,
+    autoLoad,
+    isLoaded,
+    isLoading,
+    isShowing,
+    retryLoad,
+    statusReady,
+  ]);
+
+  useEffect(() => {
     if (!showCapTimer) {
       return;
     }
@@ -41,8 +71,17 @@ export default function ProfileRewardedAdCta() {
     return () => clearInterval(id);
   }, [showCapTimer]);
 
-  if (!adsSupported || !statusReady) {
+  if (!adsSupported) {
     return null;
+  }
+
+  if (!statusReady) {
+    if (!autoLoad) {
+      return null;
+    }
+    return (
+      <Text className="font-outfit-medium text-sm text-muted">Loading ad…</Text>
+    );
   }
 
   const remainingLabel = `${adsRemaining}/${REWARDED_ADS_PER_DAY} remaining`;

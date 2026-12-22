@@ -1,6 +1,5 @@
 import { Feather, Octicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
@@ -58,6 +57,13 @@ import type { SpotDraft } from '../../types/spotDraft';
 type ProfileSpotTab = 'created' | 'liked' | 'drafts' | 'achievements';
 const PROFILE_TAB_COUNT = 4;
 type AvatarSource = 'camera' | 'gallery';
+
+type ImagePickerModule = typeof import('expo-image-picker');
+
+function loadImagePicker(): ImagePickerModule {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-image-picker') as ImagePickerModule;
+}
 
 function SubmittingDraftRow({
   draft,
@@ -191,6 +197,7 @@ function tabFromParam(value: string | string[] | undefined): ProfileSpotTab {
 }
 
 export default function ProfileScreen() {
+  'use no memo';
   const router = useGuardedRouter();
   const insets = useSafeAreaInsets();
   const searchParams = useLocalSearchParams();
@@ -242,6 +249,7 @@ export default function ProfileScreen() {
   const [followerCount, setFollowerCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
   const spotToggleWidth = useSharedValue(0);
+  const spotToggleIndex = useSharedValue(0);
   const showingLikedSpots = spotTab === 'liked';
   const showingDrafts = spotTab === 'drafts';
   const showingAchievements = spotTab === 'achievements';
@@ -260,19 +268,20 @@ export default function ProfileScreen() {
       : showingLikedSpots
         ? 1
         : 0;
+
+  useEffect(() => {
+    spotToggleIndex.value = withTiming(tabIndex, {
+      duration: reduceMotion ? 0 : 180,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [reduceMotion, spotToggleIndex, tabIndex]);
+
   const spotToggleIndicatorStyle = useAnimatedStyle(() => {
     const optionWidth = Math.max(spotToggleWidth.value - 8, 0) / PROFILE_TAB_COUNT;
 
     return {
       width: optionWidth,
-      transform: [
-        {
-          translateX: withTiming(tabIndex * optionWidth, {
-            duration: reduceMotion ? 0 : 180,
-            easing: Easing.out(Easing.cubic),
-          }),
-        },
-      ],
+      transform: [{ translateX: spotToggleIndex.value * optionWidth }],
     };
   });
 
@@ -291,21 +300,17 @@ export default function ProfileScreen() {
       const accessToken = session?.access_token;
       const userId = user?.id;
 
-      // Critical path only — keep the tab switch responsive.
-      if (accessToken) {
-        fetchMySpots(accessToken);
-      }
-      if (userId && accessToken) {
-        void fetchProfile(userId, accessToken);
-      }
-
       let cancelled = false;
       const deferred = InteractionManager.runAfterInteractions(() => {
         if (cancelled) {
           return;
         }
         if (accessToken) {
-          fetchLikedSpots(accessToken);
+          void fetchMySpots(accessToken);
+          void fetchLikedSpots(accessToken);
+        }
+        if (userId && accessToken) {
+          void fetchProfile(userId, accessToken);
         }
         if (userId) {
           void refreshAchievements();
@@ -383,6 +388,7 @@ export default function ProfileScreen() {
       return;
     }
 
+    const ImagePicker = loadImagePicker();
     const permission =
       source === 'camera'
         ? await ImagePicker.requestCameraPermissionsAsync()

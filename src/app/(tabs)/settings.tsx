@@ -8,6 +8,7 @@ import { useFontScale } from '../../hooks/useFontScale';
 import { userCanSignInWithPassword } from '../../lib/authAccount';
 import { LEGAL_APP_ROUTES } from '../../lib/legalAcceptance';
 import { guardedNavigate, useGuardedRouter } from '../../lib/navigationGuard';
+import { getUpdateDebugLabel } from '../../lib/updateInfo';
 import { toUserFacingError } from '../../lib/userFacingError';
 import { useAuthStore } from '../../store/authStore';
 
@@ -349,6 +350,13 @@ export default function SettingsScreen() {
             </View>
           </>
         ) : null}
+
+        <Text
+          className="mt-8 px-1 text-center font-outfit-medium text-xs text-muted"
+          accessibilityLabel={`App update ${getUpdateDebugLabel()}`}
+        >
+          {getUpdateDebugLabel()}
+        </Text>
       </ScrollView>
     </View>
   );

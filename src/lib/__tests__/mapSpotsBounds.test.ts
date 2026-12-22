@@ -1,10 +1,12 @@
 import {
   approximateViewportBoundsFromCenter,
   boundsQueryString,
+  isSearchableViewport,
   mapViewportBoundsFilter,
   padMapViewportBounds,
   parseMapViewportBounds,
   shouldOfferSearchThisArea,
+  viewportForCamera,
 } from '../mapSpotsBounds';
 
 describe('parseMapViewportBounds', () => {
@@ -29,6 +31,41 @@ describe('parseMapViewportBounds', () => {
         new URLSearchParams('minLat=31&maxLat=30&minLng=-98&maxLng=-97')
       )
     ).toBeNull();
+  });
+});
+
+describe('isSearchableViewport', () => {
+  it('accepts a campus view and rejects a globe', () => {
+    expect(
+      isSearchableViewport({
+        minLat: 33.6,
+        maxLat: 33.8,
+        minLng: -118.1,
+        maxLng: -117.9,
+      })
+    ).toBe(true);
+    expect(
+      isSearchableViewport({
+        minLat: -85,
+        maxLat: 85,
+        minLng: -180,
+        maxLng: 180,
+      })
+    ).toBe(false);
+  });
+});
+
+describe('viewportForCamera', () => {
+  it('replaces a globe report with a box around the camera', () => {
+    const box = viewportForCamera(
+      { minLat: -85, maxLat: 85, minLng: -180, maxLng: 180 },
+      33.7,
+      -118
+    );
+    expect(box).not.toBeNull();
+    expect(box!.minLat).toBeGreaterThan(33);
+    expect(box!.maxLat).toBeLessThan(34);
+    expect(isSearchableViewport(box!)).toBe(true);
   });
 });
 

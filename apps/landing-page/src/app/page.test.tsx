@@ -27,18 +27,19 @@ describe("Home", () => {
     expect(container.textContent).toContain("Find skate spots on your campus.");
     expect(container.querySelector('input[placeholder="Search all schools..."]')).not.toBeNull();
     expect(container.textContent).toContain("Get SkateU on your phone");
+    expect(container.textContent).toContain("Android beta");
     expect(
       container.querySelector(
         'a[href="https://apps.apple.com/us/app/skateu/id6801704965"]'
       )?.textContent
     ).toContain("Download SkateU for iOS");
     expect(
+      container.querySelector('form[aria-label="Request Android beta access"]')
+    ).not.toBeNull();
+    expect(
       container.querySelector(
         'a[href="https://play.google.com/store/apps/details?id=app.skateu.mobile"]'
-      )?.textContent
-    ).toContain("Download SkateU beta for Android");
-    expect(
-      container.querySelector('form[aria-label="Request Android beta access"]')
+      )
     ).toBeNull();
     const legalNav = container.querySelector('nav[aria-label="Legal"]');
     expect(legalNav).not.toBeNull();

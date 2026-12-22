@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 
-import { playStoreUrl } from "../../constants/site";
 import {
   confirmSubscription,
   waitlistTokenFromSearchParam,
 } from "../../lib/confirm-subscription";
 import { SiteShell } from "../_components/site-shell";
+import { WaitlistForm } from "../_components/waitlist-form";
 
 export const dynamic = "force-dynamic";
 
@@ -21,13 +21,12 @@ type ConfirmPageProps = {
 export default async function ConfirmPage({ searchParams }: ConfirmPageProps) {
   const { token } = await searchParams;
   const confirmed = await confirmSubscription(waitlistTokenFromSearchParam(token));
-  const androidStoreUrl = playStoreUrl();
   const title = confirmed
     ? "Your email is confirmed."
     : "This confirmation link is invalid or expired.";
   const message = confirmed
-    ? "You’re confirmed. The Android beta is available on Google Play."
-    : "The Android beta is available on Google Play. You no longer need to confirm by email.";
+    ? "You’re confirmed. We’ll use this email to add you to the Android beta."
+    : "Request a new confirmation email below if you still need to confirm.";
 
   return (
     <SiteShell>
@@ -53,22 +52,18 @@ export default async function ConfirmPage({ searchParams }: ConfirmPageProps) {
             <p className="mx-auto mt-6 max-w-md text-pretty text-base leading-7 text-muted sm:text-lg">
               {message}
             </p>
-            {androidStoreUrl ? (
+            {confirmed ? (
               <a
-                href={androidStoreUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/"
                 className="mt-8 inline-flex min-h-14 items-center justify-center rounded-xl bg-accent px-6 text-sm font-bold text-brand transition-colors hover:bg-accent-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-field motion-reduce:transition-none"
               >
-                Download SkateU beta for Android
+                Back to SkateU
               </a>
-            ) : null}
-            <a
-              href="/"
-              className="mt-4 inline-flex min-h-11 items-center justify-center text-sm font-bold text-brand transition-colors hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-field motion-reduce:transition-none"
-            >
-              Back to SkateU
-            </a>
+            ) : (
+              <div className="mt-8 w-full">
+                <WaitlistForm />
+              </div>
+            )}
           </div>
         </section>
       </main>

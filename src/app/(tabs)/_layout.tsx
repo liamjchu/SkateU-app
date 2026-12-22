@@ -16,8 +16,9 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
-        // Keep inactive tabs (esp. Map WebView) from burning the JS/UI thread.
-        freezeOnBlur: true,
+        // freezeOnBlur + iOS 26 react-native-screens kills the app when a heavy
+        // tab (Profile) is focused. Leave screens attached.
+        freezeOnBlur: false,
         lazy: true,
         sceneStyle: { backgroundColor: colors.surface },
       }}

@@ -7,6 +7,13 @@ import {
 /** Max pins returned for one map viewport query. */
 export const MAP_VIEWPORT_SPOTS_LIMIT = 400;
 
+/**
+ * Larger than a metro search. Android WebViews sometimes report the whole
+ * globe before the map has a size; that must not count as a search.
+ */
+export const MAX_SEARCH_LAT_SPAN = 4;
+export const MAX_SEARCH_LNG_SPAN = 6;
+
 /** How far the camera must move (as a fraction of the loaded span) before offering Search this area. */
 export const SEARCH_AREA_MOVE_FRACTION = 0.28;
 
@@ -52,6 +59,34 @@ export function parseMapViewportBounds(
   }
 
   return { minLat, maxLat, minLng, maxLng };
+}
+
+/** True when the box is a real camera view, not a continent or the globe. */
+export function isSearchableViewport(box: MapViewportBounds): boolean {
+  const latSpan = box.maxLat - box.minLat;
+  const lngSpan = box.maxLng - box.minLng;
+  return (
+    latSpan > 0 &&
+    lngSpan > 0 &&
+    latSpan <= MAX_SEARCH_LAT_SPAN &&
+    lngSpan <= MAX_SEARCH_LNG_SPAN
+  );
+}
+
+/**
+ * Keep a reported camera box when it is a real view. Otherwise build a city
+ * box around the center so a globe-sized Android getBounds() cannot load
+ * every pin.
+ */
+export function viewportForCamera(
+  reported: MapViewportBounds | null,
+  latitude: number,
+  longitude: number
+): MapViewportBounds | null {
+  if (reported && isSearchableViewport(reported)) {
+    return reported;
+  }
+  return approximateViewportBoundsFromCenter(latitude, longitude, 0.035);
 }
 
 /** PostgREST `and=(...)` filter for a latitude/longitude box. */

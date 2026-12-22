@@ -1,9 +1,9 @@
 import { Feather, Octicons } from '@expo/vector-icons';
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import { colors } from '../constants/colors';
+import { remoteImageUri } from '../lib/remoteImageUrl';
 import type { Spot } from '../types/spot';
-import CachedRemoteImage from './CachedRemoteImage';
 import ExpandableText from './expandable-text';
 import FeedbackPressable from './FeedbackPressable';
 
@@ -40,10 +40,8 @@ export default function ProfileSpotRow({
         accessibilityHint="Opens the campus map and selects this spot"
       >
         {spot.imageUris.length > 0 ? (
-          <CachedRemoteImage
-            uri={spot.imageUris[0]}
-            size="thumb"
-            className="h-16 w-16 rounded-xl"
+          <Image
+            source={{ uri: remoteImageUri(spot.imageUris[0], 'thumb') }}
             style={{ width: 64, height: 64, borderRadius: 12 }}
             accessible={false}
           />

@@ -1,49 +1,178 @@
-import { useEffect, useState } from 'react';
-import { InteractionManager, Platform, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
+  Component,
+  type ComponentType,
+  type ErrorInfo,
+  type ReactNode,
+  useEffect,
+  useState,
+} from 'react';
+import { InteractionManager, Pressable, Text, View } from 'react-native';
+import * as Sentry from '@sentry/react-native';
+import { colors } from '../constants/colors';
+import { fetchRewardedAdDailyStatus } from '../lib/rewardedAdXp';
+import { areRewardedAdsEnabled } from '../lib/rewardedAdsEnabled';
+import {
+  formatRewardedAdResetLabel,
   formatXpToNextLabel,
   rankProgress,
+  REWARDED_ADS_PER_DAY,
 } from '../lib/xpRank';
-import ProfileRewardedAdCta from './profile-rewarded-ad-cta';
 
 type ProfileXpPanelProps = {
   xpTotal: number;
 };
 
+type AdCtaProps = {
+  autoLoad?: boolean;
+};
+
+class RewardedAdCtaBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    Sentry.captureException(error, {
+      tags: { area: 'rewarded_ad_cta_boundary' },
+      extra: { componentStack: info.componentStack },
+    });
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <Text className="font-outfit-medium text-sm text-muted">
+          Ads unavailable
+        </Text>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 /**
- * XP progress always renders. The rewarded-ad CTA mounts only after the tab
- * transition settles, so AdMob native work cannot freeze Profile on open.
+ * XP bar always renders. The AdMob module loads only after Watch ad is tapped.
  */
 export default function ProfileXpPanel({ xpTotal }: ProfileXpPanelProps) {
   const progress = rankProgress(xpTotal);
   const progressLabel = formatXpToNextLabel(xpTotal);
-  // Rewarded ads are iOS-only for now (Android closed testing ships without ads).
-  const adsSupported = Platform.OS === 'ios';
-  const [adsReadyToMount, setAdsReadyToMount] = useState(false);
+  const adsSupported = areRewardedAdsEnabled();
+  const [adsRemaining, setAdsRemaining] = useState<number | null>(null);
+  const [resetLabel, setResetLabel] = useState(() => formatRewardedAdResetLabel());
+  const [AdCta, setAdCta] = useState<ComponentType<AdCtaProps> | null>(null);
+  const [adsUnavailable, setAdsUnavailable] = useState(false);
+  const capped = adsRemaining !== null && adsRemaining <= 0;
 
   useEffect(() => {
     if (!adsSupported) {
       return;
     }
     let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
     const handle = InteractionManager.runAfterInteractions(() => {
-      // Extra beat after the profile tab paint / navigation animation.
-      timer = setTimeout(() => {
-        timer = null;
+      void fetchRewardedAdDailyStatus().then((status) => {
         if (!cancelled) {
-          setAdsReadyToMount(true);
+          setAdsRemaining(status?.adsRemaining ?? null);
         }
-      }, 600);
+      });
     });
     return () => {
       cancelled = true;
       handle.cancel();
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
     };
   }, [adsSupported]);
+
+  useEffect(() => {
+    if (!capped) {
+      return;
+    }
+    setResetLabel(formatRewardedAdResetLabel());
+    const id = setInterval(() => {
+      setResetLabel(formatRewardedAdResetLabel());
+    }, 1000);
+    return () => clearInterval(id);
+  }, [capped]);
+
+  const handleWatchPress = () => {
+    if (!adsSupported || adsUnavailable || AdCta) {
+      return;
+    }
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const mod = require('./profile-rewarded-ad-cta') as {
+        default: ComponentType<AdCtaProps>;
+      };
+      setAdCta(() => mod.default);
+    } catch (error) {
+      setAdsUnavailable(true);
+      Sentry.captureException(error, {
+        tags: { area: 'rewarded_ad_cta_require' },
+      });
+    }
+  };
+
+  const remainingLabel =
+    adsRemaining === null
+      ? null
+      : `${adsRemaining}/${REWARDED_ADS_PER_DAY} remaining`;
+
+  let adStatus: ReactNode = null;
+  if (adsSupported && !adsUnavailable) {
+    if (AdCta) {
+      adStatus = (
+        <RewardedAdCtaBoundary>
+          <AdCta autoLoad />
+        </RewardedAdCtaBoundary>
+      );
+    } else if (capped) {
+      adStatus = (
+        <View className="items-end">
+          <Text className="font-outfit-medium text-sm text-muted">{resetLabel}</Text>
+          {remainingLabel ? (
+            <Text className="font-outfit-medium text-xs text-muted">
+              {remainingLabel}
+            </Text>
+          ) : null}
+        </View>
+      );
+    } else {
+      adStatus = (
+        <Pressable
+          onPress={handleWatchPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={
+            remainingLabel
+              ? `Watch ad for plus 5 XP, ${remainingLabel}`
+              : 'Watch ad for plus 5 XP'
+          }
+          className="items-end"
+        >
+          <View className="flex-row items-center">
+            <Ionicons
+              name="play-circle"
+              size={16}
+              color={colors.accent}
+              style={{ marginRight: 4 }}
+            />
+            <Text className="font-outfit-semibold text-sm text-accent">
+              Watch ad for +5 XP
+            </Text>
+          </View>
+          {remainingLabel ? (
+            <Text className="font-outfit-medium text-xs text-muted">
+              {remainingLabel}
+            </Text>
+          ) : null}
+        </Pressable>
+      );
+    }
+  }
 
   return (
     <View className="mt-4 w-full">
@@ -60,10 +189,10 @@ export default function ProfileXpPanel({ xpTotal }: ProfileXpPanelProps) {
         />
       </View>
       <View className="mt-1.5 flex-row items-center justify-between">
-        <Text className="font-outfit-medium text-sm text-muted">
+        <Text className="mr-3 flex-1 font-outfit-medium text-sm text-muted">
           {progressLabel}
         </Text>
-        {adsReadyToMount ? <ProfileRewardedAdCta /> : null}
+        {adStatus}
       </View>
     </View>
   );

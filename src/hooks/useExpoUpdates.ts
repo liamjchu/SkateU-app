@@ -30,6 +30,10 @@ function getUpdatesApi(): UpdatesApi | null {
  * Default expo-updates behavior loads the cached bundle immediately and only
  * applies a newly downloaded update on the *next* cold start, which makes iOS
  * look "stuck on cache." This hook closes that gap on launch + foreground.
+ *
+ * If reloadAsync fails (known flaky on some SDK 55 builds), the downloaded
+ * update still applies on the next cold start — so we always advise a force-quit
+ * after publishing a critical fix.
  */
 export function useExpoUpdates(): void {
   const checkingRef = useRef(false);
@@ -51,8 +55,13 @@ export function useExpoUpdates(): void {
           return;
         }
         const fetched = await Updates.fetchUpdateAsync();
-        if (fetched.isNew) {
+        if (!fetched.isNew) {
+          return;
+        }
+        try {
           await Updates.reloadAsync();
+        } catch {
+          // Downloaded; next cold start will use it.
         }
       } catch {
         // Never let update checks crash the app (dev, offline, rate limits).
@@ -61,7 +70,10 @@ export function useExpoUpdates(): void {
       }
     };
 
-    void checkAndApply();
+    // Small delay so the first paint / splash finish before we may reload.
+    const launchTimer = setTimeout(() => {
+      void checkAndApply();
+    }, 1500);
 
     const onChange = (status: AppStateStatus) => {
       if (status === 'active') {
@@ -69,6 +81,9 @@ export function useExpoUpdates(): void {
       }
     };
     const subscription = AppState.addEventListener('change', onChange);
-    return () => subscription.remove();
+    return () => {
+      clearTimeout(launchTimer);
+      subscription.remove();
+    };
   }, []);
 }

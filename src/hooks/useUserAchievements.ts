@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  AppState,
-  InteractionManager,
-  type AppStateStatus,
-} from 'react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 import { fetchMyAchievementProgress } from '../lib/achievementsApi';
 import { useAuthStore } from '../store/authStore';
 import type { AchievementProgressPayload } from '../types/achievements';
@@ -20,6 +16,10 @@ const EMPTY_PAYLOAD: AchievementProgressPayload = {
   },
 };
 
+/**
+ * Achievements for the signed-in user. Does not auto-fetch on mount — callers
+ * (Profile focus) should `refresh()` after the tab transition settles.
+ */
 export function useUserAchievements(options?: { enabled?: boolean }) {
   const enabled = options?.enabled ?? true;
   const userId = useAuthStore((state) => state.user?.id ?? null);
@@ -48,17 +48,6 @@ export function useUserAchievements(options?: { enabled?: boolean }) {
       setLoading(false);
     }
   }, [userId]);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    // Defer so mounting Profile does not compete with the tab transition.
-    const handle = InteractionManager.runAfterInteractions(() => {
-      void refresh();
-    });
-    return () => handle.cancel();
-  }, [enabled, refresh]);
 
   useEffect(() => {
     if (!enabled || !userId) {

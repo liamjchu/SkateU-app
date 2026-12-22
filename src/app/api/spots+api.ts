@@ -27,6 +27,7 @@ import {
 import { hasBlockEitherWay } from './followGraph';
 import { isUnsetMapCenter } from '../../lib/mapFocus';
 import {
+  isSearchableViewport,
   mapViewportBoundsFilter,
   MAP_VIEWPORT_SPOTS_LIMIT,
   parseMapViewportBounds,
@@ -50,6 +51,11 @@ export const DESCRIPTION_MAX = 1000;
 export const MAX_IMAGES = 3;
 /** @deprecated Prefer MAP_VIEWPORT_SPOTS_LIMIT with a bbox. Kept for tests/import sites. */
 export const MAP_SPOTS_LIMIT = MAP_VIEWPORT_SPOTS_LIMIT;
+/**
+ * Installed builds still call `GET /api/spots` with no bbox and draw whatever
+ * comes back. Keep returning a capped list so those binaries do not go blank.
+ */
+export const LEGACY_MAP_SPOTS_LIMIT = 5000;
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const UPLOAD_TIMEOUT_MS = 30_000;
 export const AUTH_REQUEST_TIMEOUT_MS = 10_000;
@@ -1447,21 +1453,29 @@ export async function GET(request: Request): Promise<Response> {
     return getCreatorSpots(request, config, creatorUserIdParam);
   }
 
-  // Default map list: only spots inside the requested viewport.
-  // Without a bbox, return an empty list so clients never pull the world.
-  // A leftover schoolId query param is ignored.
-  try {
-    const bounds = parseMapViewportBounds(url.searchParams);
-    if (!bounds) {
-      return Response.json({ spots: [] });
-    }
+  // Viewport clients send a bbox. Older builds call this with no bbox and
+  // expect the capped global list (schoolId is ignored either way).
+  // A present-but-unusable bbox must not fall through to that global list.
+  const hasBoundParam = ['minLat', 'maxLat', 'minLng', 'maxLng'].some((key) =>
+    url.searchParams.has(key)
+  );
+  const bounds = parseMapViewportBounds(url.searchParams);
+  if (hasBoundParam && (!bounds || !isSearchableViewport(bounds))) {
+    return Response.json({ spots: [] });
+  }
 
+  try {
     const viewer = await resolveViewerAndBlocks(request, config);
     const query = new URL(`${config.url}/rest/v1/spots`);
     query.searchParams.set('select', SPOT_SELECT_COLUMNS);
     query.searchParams.set('order', 'created_at.asc');
-    query.searchParams.set('limit', String(MAP_VIEWPORT_SPOTS_LIMIT));
-    query.searchParams.set('and', mapViewportBoundsFilter(bounds));
+    query.searchParams.set(
+      'limit',
+      String(bounds ? MAP_VIEWPORT_SPOTS_LIMIT : LEGACY_MAP_SPOTS_LIMIT)
+    );
+    if (bounds) {
+      query.searchParams.set('and', mapViewportBoundsFilter(bounds));
+    }
     applyVisibleSpotFilter(query);
     applyBlockedUserFilter(query, 'created_by_user_id', viewer.blockedIds);
 

@@ -21,6 +21,7 @@ import {
     mapSpot,
     MAX_IMAGE_BYTES,
     MAX_IMAGES,
+    LEGACY_MAP_SPOTS_LIMIT,
     MAP_SPOTS_LIMIT,
     MAX_SCHOOL_ID_LENGTH,
     NAME_MAX,
@@ -435,7 +436,7 @@ describe('sanitizeUploadedImages', () => {
 // --- GET edge cases (4.2) ---------------------------------------------------
 
 describe('GET /api/spots', () => {
-  it('returns 200 with an empty collection when no viewport bounds are provided', async () => {
+  it('returns the capped global list when no viewport bounds are provided', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) => jsonResponse([]));
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -443,6 +444,33 @@ describe('GET /api/spots', () => {
     const response = await GET(new Request('https://app.test/api/spots'));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ spots: [] });
+    const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(spotsUrl.searchParams.get('limit')).toBe(String(LEGACY_MAP_SPOTS_LIMIT));
+    expect(spotsUrl.searchParams.get('and')).toBeNull();
+    expect(spotsUrl.searchParams.get('status')).toBe(VISIBLE_SPOT_STATUS_FILTER);
+    expect(spotsUrl.searchParams.get('school_id')).toBeNull();
+  });
+
+  it('does not return the global list when the viewport is missing or globe-sized', async () => {
+    setConfigured();
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
+      jsonResponse([])
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const missingCorner = await GET(
+      new Request('https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98')
+    );
+    expect(missingCorner.status).toBe(200);
+    await expect(missingCorner.json()).resolves.toEqual({ spots: [] });
+
+    const globe = await GET(
+      new Request(
+        'https://app.test/api/spots?minLat=-85&maxLat=85&minLng=-180&maxLng=180'
+      )
+    );
+    expect(globe.status).toBe(200);
+    await expect(globe.json()).resolves.toEqual({ spots: [] });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -14,6 +14,7 @@ import {
     Modal,
     NativeScrollEvent,
     NativeSyntheticEvent,
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -67,9 +68,10 @@ import {
     parseMapRouteFocus,
 } from '../../lib/mapFocus';
 import {
-    approximateViewportBoundsFromCenter,
+    isSearchableViewport,
     padMapViewportBounds,
     shouldOfferSearchThisArea,
+    viewportForCamera,
     type MapViewportBounds,
 } from '../../lib/mapSpotsBounds';
 import {
@@ -155,6 +157,12 @@ const MAP_ATTRIBUTION_SHORT = {
 
 /** Bump when marker payload shape changes so iOS WebViews remount (Fast Refresh keeps stale DOM). */
 const MAP_MARKER_SCHEMA = 'no-draft-pins';
+
+/**
+ * Clears the Search this area pill (top gap 8 + ~40 pill + 8 under) so status
+ * banners stack below it instead of overlapping.
+ */
+const SEARCH_THIS_AREA_STACK_OFFSET = 56;
 
 export default function MapScreen() {
   const webViewRef = useRef<WebView>(null);
@@ -251,6 +259,7 @@ export default function MapScreen() {
     useState<MapViewportBounds | null>(null);
   const [searchAreaLoading, setSearchAreaLoading] = useState(false);
   const hasAutoLoadedViewportRef = useRef(false);
+  const pendingAndroidSearchRef = useRef(false);
   const sheetHeight = useSharedValue(0);
   const sheetTranslateY = useSharedValue(0);
   const sheetStartY = useSharedValue(0);
@@ -574,22 +583,41 @@ export default function MapScreen() {
         };
 
         window.sendCenter = function () {
-          if (!window.map || !window.ReactNativeWebView || !window.ReactNativeWebView.postMessage) return;
-          const center = window.map.getCenter();
-          const bounds = window.map.getBounds ? window.map.getBounds() : null;
-          const payload = {
-            type: 'CURRENT_BOUNDS',
-            latitude: center.lat,
-            longitude: center.lng,
-            layer: window.currentLayer === 'satellite' ? 'satellite' : 'default',
-          };
-          if (bounds && typeof bounds.getSouth === 'function') {
-            payload.minLat = bounds.getSouth();
-            payload.maxLat = bounds.getNorth();
-            payload.minLng = bounds.getWest();
-            payload.maxLng = bounds.getEast();
+          try {
+            if (!window.map || !window.ReactNativeWebView || !window.ReactNativeWebView.postMessage) return;
+            // Android often creates the map before the WebView has a size.
+            // resize() first so zoom math is a campus view, not the globe.
+            if (typeof window.map.resize === 'function') {
+              window.map.resize();
+            }
+            const center = window.map.getCenter();
+            const payload = {
+              type: 'CURRENT_BOUNDS',
+              latitude: center.lat,
+              longitude: center.lng,
+              layer: window.currentLayer === 'satellite' ? 'satellite' : 'default',
+            };
+            const canvas = window.map.getCanvas ? window.map.getCanvas() : null;
+            const width = canvas && canvas.clientWidth ? canvas.clientWidth : 0;
+            const height = canvas && canvas.clientHeight ? canvas.clientHeight : 0;
+            const zoom = window.map.getZoom();
+            if (width >= 40 && height >= 40 && typeof zoom === 'number' && isFinite(zoom)) {
+              let cosLat = Math.cos(center.lat * Math.PI / 180);
+              if (cosLat < 0.2) cosLat = 0.2;
+              const metersPerPixel = 156543.03392 * cosLat / Math.pow(2, zoom);
+              const halfLat = (height * 0.5 * metersPerPixel) / 111320;
+              const halfLng = (width * 0.5 * metersPerPixel) / (111320 * cosLat);
+              if (halfLat > 0 && halfLat <= 4 && halfLng > 0 && halfLng <= 6) {
+                payload.minLat = center.lat - halfLat;
+                payload.maxLat = center.lat + halfLat;
+                payload.minLng = center.lng - halfLng;
+                payload.maxLng = center.lng + halfLng;
+              }
+            }
+            window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+          } catch (_sendError) {
+            // A MapLibre throw must not drop the camera message.
           }
-          window.ReactNativeWebView.postMessage(JSON.stringify(payload));
         };
 
         window.markers = {};
@@ -671,6 +699,7 @@ export default function MapScreen() {
           }
           if (typeof window.sendCenter === 'function') {
             window.sendCenter();
+            setTimeout(window.sendCenter, 500);
           }
         });
       } catch (e) {
@@ -737,6 +766,9 @@ export default function MapScreen() {
 
   const loadSpotsForBounds = useCallback(
     async (bounds: MapViewportBounds, options?: { showButtonSpinner?: boolean }) => {
+      if (!isSearchableViewport(bounds)) {
+        return;
+      }
       const queryBounds = padMapViewportBounds(bounds);
       if (options?.showButtonSpinner) {
         setSearchAreaLoading(true);
@@ -760,7 +792,12 @@ export default function MapScreen() {
 
   // Cold start / offline: restore cached pins for campus focus or last viewport.
   // Skip only while the camera is still the unset Brown bootstrap placeholder.
+  // Android closed-beta builds cached the unfiltered list; painting that hides
+  // Search this area and looks like every pin loaded at once.
   useEffect(() => {
+    if (Platform.OS === 'android') {
+      return;
+    }
     if (spots.length > 0 || spotsFetchedAt) {
       return;
     }
@@ -834,16 +871,37 @@ export default function MapScreen() {
 
   // Offer Search before the first load (mapBounds null) and again after the
   // camera moves far enough from the last searched area.
+  // Android does not auto-load: the button stays up until the user taps it,
+  // even before the WebView has reported a box.
   const showSearchThisArea =
-    currentViewportBounds !== null &&
-    (mapBounds === null ||
-      shouldOfferSearchThisArea(mapBounds, currentViewportBounds));
+    Platform.OS === 'android'
+      ? mapBounds === null ||
+        (currentViewportBounds !== null &&
+          shouldOfferSearchThisArea(mapBounds, currentViewportBounds))
+      : currentViewportBounds !== null &&
+        (mapBounds === null ||
+          shouldOfferSearchThisArea(mapBounds, currentViewportBounds));
+
+  // Status banners share this top so they clear the Search this area pill.
+  const mapStatusBannerTop =
+    insets.top +
+    exploreChromeHeight +
+    (showSearchThisArea ? SEARCH_THIS_AREA_STACK_OFFSET : 0);
 
   const handleSearchThisArea = useCallback(() => {
-    if (!currentViewportBounds || searchAreaLoading) {
+    if (searchAreaLoading) {
       return;
     }
     triggerHaptic('selection');
+    if (!currentViewportBounds) {
+      pendingAndroidSearchRef.current = true;
+      webViewRef.current?.injectJavaScript(`
+        if (window.map && window.map.resize) { window.map.resize(); }
+        if (typeof window.sendCenter === 'function') { window.sendCenter(); }
+        true;
+      `);
+      return;
+    }
     void loadSpotsForBounds(currentViewportBounds, { showButtonSpinner: true });
   }, [currentViewportBounds, loadSpotsForBounds, searchAreaLoading]);
 
@@ -1543,6 +1601,11 @@ export default function MapScreen() {
         setMapError('');
         setMapBearing(0);
         sendMarkers();
+        webViewRef.current?.injectJavaScript(`
+          if (window.map && window.map.resize) { window.map.resize(); }
+          if (typeof window.sendCenter === 'function') { window.sendCenter(); }
+          true;
+        `);
         return;
       }
 
@@ -1606,20 +1669,42 @@ export default function MapScreen() {
           latitude: data.latitude,
           longitude: data.longitude,
         };
-        const nextBounds =
-          parseViewportBoundsMessage(data) ??
-          approximateViewportBoundsFromCenter(data.latitude, data.longitude);
+        const nextBounds = viewportForCamera(
+          parseViewportBoundsMessage(data),
+          data.latitude,
+          data.longitude
+        );
         if (nextBounds) {
           setCurrentViewportBounds(nextBounds);
           // Skip auto-load only on the true unset bootstrap. Densest-campus
           // fallback often lands on Brown's coords too — still load once the
           // user/system has chosen that focus.
-          const mayAutoLoad =
-            !isUnsetMapCenter(data.latitude, data.longitude) ||
-            useMapFocusStore.getState().hasUserChosenFocus;
-          if (!hasAutoLoadedViewportRef.current && mayAutoLoad) {
+          const focus = useMapFocusStore.getState();
+          const cameraUnset = isUnsetMapCenter(data.latitude, data.longitude);
+          const focusUnset =
+            !Number.isFinite(focus.latitude) ||
+            !Number.isFinite(focus.longitude) ||
+            isUnsetMapCenter(focus.latitude, focus.longitude);
+          // Ignore a leftover bootstrap frame after the camera target has
+          // already moved. If the map is actually staying on that center, load.
+          const staleBootstrap =
+            cameraUnset && !focusUnset && !focus.hasUserChosenFocus;
+          const userAskedToSearch = pendingAndroidSearchRef.current;
+          if (userAskedToSearch) {
+            pendingAndroidSearchRef.current = false;
+          }
+          // Android getBounds() used to be the whole globe, which loaded every
+          // pin and then hid Search this area. Wait for the tap instead.
+          const shouldAutoLoad =
+            Platform.OS !== 'android' &&
+            !hasAutoLoadedViewportRef.current &&
+            !staleBootstrap;
+          if (userAskedToSearch || shouldAutoLoad) {
             hasAutoLoadedViewportRef.current = true;
-            void loadSpotsForBounds(nextBounds);
+            void loadSpotsForBounds(
+              nextBounds,
+              userAskedToSearch ? { showButtonSpinner: true } : undefined
+            );
           }
         }
         return;
@@ -1686,7 +1771,7 @@ export default function MapScreen() {
         }}
         key={`${MAP_MARKER_SCHEMA}-${mapAttempt}`}
         ref={webViewRef}
-        style={{ flex: 1, backgroundColor: 'transparent' }}
+        style={{ flex: 1, backgroundColor: 'transparent', elevation: 0 }}
         allowsLinkPreview={false}
         originWhitelist={['*']}
         source={webViewSource}
@@ -1737,8 +1822,14 @@ export default function MapScreen() {
       {mapStatus === 'ready' && showSearchThisArea ? (
         <View
           className="absolute left-0 right-0 z-[1000] items-center px-4"
-          style={{ top: insets.top + exploreChromeHeight + 8 }}
+          style={{
+            top: insets.top + exploreChromeHeight + 8,
+            zIndex: 1000,
+            elevation: 24,
+          }}
           pointerEvents="box-none"
+          collapsable={false}
+          renderToHardwareTextureAndroid
         >
           <FeedbackPressable
             haptic="selection"
@@ -2008,7 +2099,7 @@ export default function MapScreen() {
       {mapStatus === 'ready' && tilesDegraded ? (
         <View
           className="absolute left-4 right-4 z-40"
-          style={{ top: insets.top + exploreChromeHeight }}
+          style={{ top: mapStatusBannerTop }}
         >
           <StaleCacheBanner
             message="Map tiles unavailable. Pins still work — retry when you’re online."
@@ -2021,7 +2112,7 @@ export default function MapScreen() {
           (spotsFromCache && spots.length > 0)) ? (
         <View
           className="absolute left-4 right-4 z-40"
-          style={{ top: insets.top + exploreChromeHeight }}
+          style={{ top: mapStatusBannerTop }}
         >
           <StaleCacheBanner
             message={
@@ -2036,7 +2127,7 @@ export default function MapScreen() {
       ) : mapStatus === 'ready' && error ? (
         <View
           className="absolute left-4 right-4 z-40 rounded-2xl border border-errorBorder bg-field px-4 py-3"
-          style={{ top: insets.top + exploreChromeHeight }}
+          style={{ top: mapStatusBannerTop }}
         >
             <View className="flex-row items-start justify-between">
             <View className="flex-1 pr-3">
@@ -2061,10 +2152,10 @@ export default function MapScreen() {
             </FeedbackPressable>
           </View>
         </View>
-      ) : mapStatus === 'ready' && loading ? (
+      ) : mapStatus === 'ready' && loading && !searchAreaLoading ? (
         <View
           className="absolute left-0 right-0 z-40 items-center"
-          style={{ top: insets.top + exploreChromeHeight }}
+          style={{ top: mapStatusBannerTop }}
         >
           <View className="flex-row items-center rounded-full bg-white px-3 py-1.5">
             <ActivityIndicator size="small" color={colors.brand} />

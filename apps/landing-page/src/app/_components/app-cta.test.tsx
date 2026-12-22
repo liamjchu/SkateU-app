@@ -15,24 +15,26 @@ afterEach(() => {
 });
 
 describe("AppCta", () => {
-  it("links to the App Store and Play Store side by side", () => {
+  it("links to the App Store and shows the Android beta email form", () => {
     const container = render(<AppCta />);
-    const iosLink = container.querySelector(
+    const link = container.querySelector(
       'a[href="https://apps.apple.com/us/app/skateu/id6801704965"]'
-    );
-    const androidLink = container.querySelector(
-      'a[href="https://play.google.com/store/apps/details?id=app.skateu.mobile"]'
     );
 
     expect(container.textContent).toContain("Get SkateU on your phone");
-    expect(iosLink?.textContent).toContain("Download SkateU for iOS");
-    expect(iosLink?.getAttribute("target")).toBe("_blank");
-    expect(androidLink?.textContent).toContain(
-      "Download SkateU beta for Android"
+    expect(container.textContent).toContain(
+      "In the app you can explore the map, add spots, and share photos."
     );
-    expect(androidLink?.getAttribute("target")).toBe("_blank");
+    expect(container.textContent).toContain("Android beta");
+    expect(link?.textContent).toContain("Download SkateU for iOS");
+    expect(link?.getAttribute("target")).toBe("_blank");
     expect(
       container.querySelector('form[aria-label="Request Android beta access"]')
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        'a[href="https://play.google.com/store/apps/details?id=app.skateu.mobile"]'
+      )
     ).toBeNull();
   });
 
@@ -41,12 +43,5 @@ describe("AppCta", () => {
     const container = render(<AppCta />);
 
     expect(container.textContent).toContain("The App Store link is not on this site yet");
-  });
-
-  it("explains when the Play Store link is missing", () => {
-    vi.stubEnv("NEXT_PUBLIC_PLAY_STORE_URL", "https://example.test/not-play-store");
-    const container = render(<AppCta />);
-
-    expect(container.textContent).toContain("The Play Store link is not on this site yet");
   });
 });
