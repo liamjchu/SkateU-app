@@ -976,6 +976,53 @@ describe('spotsStore mutations and session', () => {
     expect(useSpotsStore.getState().hasHydrated).toBe(true);
   });
 
+  it('shows cached pins before the live map fetch returns', async () => {
+    fetchMock.mockResolvedValue(
+      mockResponse({
+        spots: [
+          makeSpot({ id: 'cached-live', schoolId: 'school-1', ...IN_BOUNDS_COORDS }),
+        ],
+      })
+    );
+    await useSpotsStore.getState().fetchSpots(undefined, {
+      cacheSchoolId: 'school-1',
+    });
+
+    useSpotsStore.setState({
+      spots: [],
+      spotsFetchedAt: null,
+      mapBounds: null,
+      spotsFromCache: false,
+    });
+
+    let resolveFetch: ((value: Response) => void) | undefined;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    const pending = useSpotsStore.getState().fetchSpots(undefined, {
+      cacheSchoolId: 'school-1',
+    });
+
+    expect(useSpotsStore.getState().spots[0]?.id).toBe('cached-live');
+    expect(useSpotsStore.getState().spotsFromCache).toBe(true);
+    expect(useSpotsStore.getState().loading).toBe(false);
+
+    resolveFetch?.(
+      mockResponse({
+        spots: [
+          makeSpot({ id: 'fresh', schoolId: 'school-1', ...IN_BOUNDS_COORDS }),
+        ],
+      })
+    );
+    await pending;
+    expect(useSpotsStore.getState().spots[0]?.id).toBe('fresh');
+    expect(useSpotsStore.getState().spotsFromCache).toBe(false);
+  });
+
   it('caches map spots by school and restores them offline', async () => {
     fetchMock.mockResolvedValue(
       mockResponse({

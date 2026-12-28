@@ -131,6 +131,28 @@ describe('location picker map layers', () => {
     expect(html).toContain('loadMapLibre');
     expect(html).toContain('resetMapNorth');
     expect(html).not.toContain('basemaps.cartocdn.com');
+    expect(html).not.toContain('unpkg.com/maplibre-gl.css');
+  });
+
+  it('inlines a bundled MapLibre build when one is provided', () => {
+    const html = buildLocationPickerHtml({
+      latitude: 41.8268,
+      longitude: -71.401,
+      layer: 'default',
+      mapLibreJs: 'window.maplibregl = { bundled: true };',
+    });
+    expect(html).toContain('window.maplibregl = { bundled: true };');
+    expect(html).not.toContain('__SKATEU_MAPLIBRE_SCRIPT__');
+  });
+
+  it('keeps MapLibre source intact when the bundle contains template syntax', () => {
+    const html = buildLocationPickerHtml({
+      latitude: 41.8268,
+      longitude: -71.401,
+      layer: 'default',
+      mapLibreJs: 'const tile = `${z}/${x}/${y}`;',
+    });
+    expect(html).toContain('const tile = `${z}/${x}/${y}`;');
   });
 
   it('toggles reliably for 1,000 consecutive button clicks', () => {

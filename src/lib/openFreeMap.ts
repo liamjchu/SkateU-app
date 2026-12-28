@@ -50,8 +50,27 @@ const MAPLIBRE_CRITICAL_CSS = `
 
 export function getMapLibreHeadTags(): string {
   return `
-    <style>${MAPLIBRE_CRITICAL_CSS}</style>
-    <link rel="stylesheet" href="${MAPLIBRE_CSS_URL}" />`;
+    <style>${MAPLIBRE_CRITICAL_CSS}</style>`;
+}
+
+export const MAPLIBRE_SCRIPT_PLACEHOLDER = '__SKATEU_MAPLIBRE_SCRIPT__';
+
+export function getInlineMapLibreScript(mapLibreJs: string): string {
+  if (mapLibreJs.length === 0) {
+    return '';
+  }
+
+  return `<script>${mapLibreJs}</script>`;
+}
+
+export function insertInlineMapLibreScript(
+  html: string,
+  mapLibreJs: string
+): string {
+  return html.replace(
+    MAPLIBRE_SCRIPT_PLACEHOLDER,
+    getInlineMapLibreScript(mapLibreJs)
+  );
 }
 
 export function getMapLibreLoaderScript(): string {

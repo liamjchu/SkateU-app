@@ -1,4 +1,4 @@
-﻿import { Feather, Ionicons } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import {
     type Href,
     useFocusEffect,
@@ -75,6 +75,8 @@ import {
 } from '../../lib/freshness';
 import {
     getCreateMapLibreMapScript,
+    insertInlineMapLibreScript,
+    MAPLIBRE_SCRIPT_PLACEHOLDER,
     getMapLibreBaseCss,
     getMapLibreHeadTags,
     getMapLibreLoaderScript,
@@ -100,6 +102,7 @@ import {
     TABLET_SHEET_INSET,
     useIsTabletLayout,
 } from '../../hooks/useIsTabletLayout';
+import { useMapLibreJs } from '../../hooks/useMapLibreJs';
 import { useUserLocation } from '../../hooks/useUserLocation';
 import { useAuthStore } from '../../store/authStore';
 import { useBlocksStore } from '../../store/blocksStore';
@@ -173,6 +176,9 @@ export default function MapScreen() {
   const ensureMapSpot = useSpotsStore((s) => s.ensureMapSpot);
   const clearFocusedMapSpot = useSpotsStore((s) => s.clearFocusedMapSpot);
   const restoreCachedMapSpots = useSpotsStore((s) => s.restoreCachedMapSpots);
+  const spotsHydrated = useSpotsStore((s) => s.hasHydrated);
+  const cachedMapSpotsBySchool = useSpotsStore((s) => s.cachedMapSpotsBySchool);
+  const mapLibreJs = useMapLibreJs();
   const schools = useSchools((state) => state.schools);
   const popularSchools = useSchools((state) => state.popularSchools);
   const schoolsHydrated = useSchools((state) => state.hasHydrated);
@@ -497,6 +503,17 @@ export default function MapScreen() {
     (liveSheetSpots.length > 1 ? 28 : 0);
 
   const htmlMapLayerRef = useRef<'default' | 'satellite'>(initialMapLayer);
+  const mapPinSignature = useMemo(
+    () =>
+      spots
+        .filter((spot) => typeof spot.id === 'string' && !spot.id.startsWith('draft:'))
+        .map(
+          (spot) =>
+            `${spot.id}:${spot.latitude}:${spot.longitude}:${spot.kind === 'skatepark' ? 'skatepark' : 'street'}:${spot.name}`
+        )
+        .join('|'),
+    [spots]
+  );
   const spotAccessibilityActions = useMemo(
     () =>
       spots.map((spot) => ({
@@ -509,7 +526,7 @@ export default function MapScreen() {
   const html = useMemo(() => {
     const htmlMapLayer = htmlMapLayerRef.current;
 
-    return `
+    return insertInlineMapLibreScript(`
   <!DOCTYPE html>
   <html>
   <head>
@@ -525,6 +542,7 @@ export default function MapScreen() {
   </head>
   <body>
     <div id="map"></div>
+    ${MAPLIBRE_SCRIPT_PLACEHOLDER}
     <script>
       // 1. ERROR CATCHER: Send any JS errors inside the WebView back to React Native
       window.postToNative = window.postToNative || function (message) {
@@ -707,8 +725,8 @@ export default function MapScreen() {
     </script>
   </body>
   </html>
-  `;
-  }, [exploreChromeHeight, initialSpotId, mapAttempt]);
+  `, mapLibreJs ?? '');
+  }, [exploreChromeHeight, initialSpotId, mapAttempt, mapLibreJs]);
 
   const webViewSource = useMemo(
     () => ({ html, baseUrl: MAP_WEBVIEW_BASE_URL }),
@@ -719,6 +737,9 @@ export default function MapScreen() {
 
   const sendMarkers = useCallback((force = false) => {
     if (!webViewRef.current) return;
+    if (!force && mapPinSignature === lastMarkerJsonRef.current) {
+      return;
+    }
 
     // Drafts must never become map pins (including leftover draft: ids).
     const spotMarkers = spots
@@ -731,10 +752,7 @@ export default function MapScreen() {
         kind: kind === 'skatepark' ? 'skatepark' : 'street',
       }));
     const markerJson = JSON.stringify(spotMarkers);
-    if (!force && markerJson === lastMarkerJsonRef.current) {
-      return;
-    }
-    lastMarkerJsonRef.current = markerJson;
+    lastMarkerJsonRef.current = mapPinSignature;
     if (spotMarkers.length <= MAP_MARKER_CHUNK_SIZE) {
       webViewRef.current.injectJavaScript(
         `window.renderSpots(${markerJson}); true;`
@@ -758,7 +776,7 @@ export default function MapScreen() {
         `if (window.appendSpots) { window.appendSpots(${chunk}); } true;`
       );
     }
-  }, [spots]);
+  }, [mapPinSignature, spots]);
 
   // Inject marker-only spot data into the map when spots change,
   // but only after the WebView has finished loading and signaled readiness.
@@ -796,6 +814,9 @@ export default function MapScreen() {
 
   // Cold start / offline: restore the last full pin cache while the live list loads.
   useEffect(() => {
+    if (!spotsHydrated) {
+      return;
+    }
     if (spots.length > 0 || spotsFetchedAt) {
       return;
     }
@@ -805,12 +826,14 @@ export default function MapScreen() {
       longitude: currentSchool?.lng ?? validLng,
     });
   }, [
+    cachedMapSpotsBySchool,
     currentSchool?.lat,
     currentSchool?.lng,
     restoreCachedMapSpots,
     schoolId,
     spots.length,
     spotsFetchedAt,
+    spotsHydrated,
     validLat,
     validLng,
   ]);
@@ -877,12 +900,7 @@ export default function MapScreen() {
       return;
     }
     void fetchSpotDetails(selectedSpotId, session?.access_token);
-    sheetSpots.forEach((spot) => {
-      if (spot.id !== selectedSpotId) {
-        void fetchSpotDetails(spot.id, session?.access_token);
-      }
-    });
-  }, [fetchSpotDetails, selectedSpotId, session?.access_token, sheetSpots]);
+  }, [fetchSpotDetails, selectedSpotId, session?.access_token]);
 
   useEffect(() => {
     const accessToken = session?.access_token;
@@ -1728,7 +1746,7 @@ export default function MapScreen() {
         const lastPress = lastMarkerPressRef.current;
         if (
           lastPress &&
-          now - lastPress.at < 280 &&
+          now - lastPress.at < 80 &&
           lastPress.id !== data.id
         ) {
           return;
@@ -1767,6 +1785,7 @@ export default function MapScreen() {
 
   return (
     <View className="flex-1 bg-brand">
+      {mapLibreJs === null ? null : (
       <WebView
         accessibilityLabel={`${currentSchool ? `Campus map for ${currentSchool.name}` : 'Explore map'}. ${spots.length} skate ${spots.length === 1 ? 'spot' : 'spots'} available. Use the map or the accessible spot actions to select a spot.`}
         accessibilityActions={spotAccessibilityActions}
@@ -1805,12 +1824,14 @@ export default function MapScreen() {
           setMapError('Couldn’t load the campus map.');
         }}
         onHttpError={() => {
-          webViewReadyRef.current = false;
-          setMapStatus('error');
-          setMapError('Couldn’t load the campus map.');
+          // Tile and CDN misses must not hide cached pins.
+          if (webViewReadyRef.current) {
+            setTilesDegraded(true);
+          }
         }}
         onMessage={handleWebViewMessage}
       />
+      )}
       <MapExploreChrome
         topInset={insets.top}
         school={currentSchool}
@@ -2182,8 +2203,8 @@ export default function MapScreen() {
         <Animated.View
           accessibilityViewIsModal
           accessibilityLabel={`${selectedSpot.name} spot details`}
-          entering={SlideInDown.duration(240)}
-          exiting={SlideOutDown.duration(220)}
+          entering={SlideInDown.duration(140)}
+          exiting={SlideOutDown.duration(120)}
           onLayout={(event) => {
             const nextHeight = event.nativeEvent.layout.height;
             sheetHeight.value = nextHeight;

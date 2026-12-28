@@ -2,6 +2,8 @@ import { colors } from '../constants/colors';
 import { getLeafletUserLocationScript } from './leafletUserLocation';
 import {
     getCreateMapLibreMapScript,
+    insertInlineMapLibreScript,
+    MAPLIBRE_SCRIPT_PLACEHOLDER,
     getMapLibreBaseCss,
     getMapLibreHeadTags,
     getMapLibreLoaderScript,
@@ -13,14 +15,16 @@ type LocationMapHtmlOptions = {
   latitude: number;
   longitude: number;
   layer: LocationMapLayer;
+  mapLibreJs?: string;
 };
 
 export function buildLocationPickerHtml({
   latitude,
   longitude,
   layer,
+  mapLibreJs = '',
 }: LocationMapHtmlOptions): string {
-  return `
+  return insertInlineMapLibreScript(`
 <!DOCTYPE html>
 <html>
 <head>
@@ -50,6 +54,7 @@ export function buildLocationPickerHtml({
       <path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
   </button>
+  ${MAPLIBRE_SCRIPT_PLACEHOLDER}
   <script id="location-map-script">
     (function () {
       function postMessage(message) {
@@ -142,5 +147,5 @@ export function buildLocationPickerHtml({
   </script>
 </body>
 </html>
-`;
+`, mapLibreJs);
 }

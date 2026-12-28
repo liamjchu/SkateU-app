@@ -13,6 +13,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import IMAGES from '../constants/images';
 import { colors } from '../constants/colors';
 import { useIsTabletLayout } from '../hooks/useIsTabletLayout';
+import { useMapLibreJs } from '../hooks/useMapLibreJs';
 import { useUserLocation } from '../hooks/useUserLocation';
 import { goToMyLocation } from '../lib/goToMyLocation';
 import { useLocationStore } from '../store/locationStore';
@@ -71,6 +72,7 @@ export default function LocationPicker({
 }: LocationPickerProps) {
   const isTabletLayout = useIsTabletLayout();
   const isFocused = useIsFocused();
+  const mapLibreJs = useMapLibreJs();
   const webViewRef = useRef<WebView>(null);
   const mapLayerRef = useRef<LayerType>(initialLayer);
   const [mapLayer, setMapLayer] = useState<LayerType>(initialLayer);
@@ -181,8 +183,12 @@ export default function LocationPicker({
   ]);
 
   const html = useMemo(
-    () => buildLocationPickerHtml(initialRef.current),
-    []
+    () =>
+      buildLocationPickerHtml({
+        ...initialRef.current,
+        mapLibreJs: mapLibreJs ?? '',
+      }),
+    [mapLibreJs]
   );
 
   const webViewSource = useMemo(
@@ -272,6 +278,7 @@ export default function LocationPicker({
         className="relative bg-black"
         style={{ height: isTabletLayout ? 320 : 224 }}
       >
+        {mapLibreJs === null ? null : (
         <WebView
           key={webViewAttempt}
           accessibilityLabel="Interactive map. Drag to choose the spot location."
@@ -299,6 +306,7 @@ export default function LocationPicker({
           onMessage={handleMessage}
           style={{ flex: 1, backgroundColor: colors.brand }}
         />
+        )}
 
         {mapStatus === 'loading' || mapStatus === 'error' ? (
           <View

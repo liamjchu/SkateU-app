@@ -141,7 +141,7 @@ export function getCampusMapSpotLayersScript({
 
           function pinHtmlForKind(kind) {
             var pinSvg = kind === 'skatepark' ? SKATEPARK_PIN_URI : STREET_PIN_URI;
-            return '<img class="skateu-pin-shadow" alt="" width="41" height="41" draggable="false" src="https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png" /><span class="skateu-pin-scale"><img class="skateu-pin-img" alt="" width="50" height="50" draggable="false" src="' + pinSvg + '" /></span>';
+            return '<img class="skateu-pin-shadow" alt="" width="41" height="41" draggable="false" src="data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="41" height="41"><ellipse cx="20.5" cy="24" rx="14" ry="6" fill="rgba(0,0,0,0.28)"/></svg>') + '" /><span class="skateu-pin-scale"><img class="skateu-pin-img" alt="" width="50" height="50" draggable="false" src="' + pinSvg + '" /></span>';
           }
 
           function postMarkerPress(spotId) {
@@ -157,9 +157,13 @@ export function getCampusMapSpotLayersScript({
             if (!spotId) return;
             if (window._skateuPinLock) return;
             window._skateuPinLock = true;
-            setTimeout(function () { window._skateuPinLock = false; }, 280);
+            setTimeout(function () { window._skateuPinLock = false; }, 80);
             if (window.selectSpot) {
-              window.selectSpot(spotId, { pop: true });
+              if (String(window.selectedSpotId || '') === String(spotId)) {
+                window.selectSpot(null);
+              } else {
+                window.selectSpot(spotId, { pop: true });
+              }
             }
             postMarkerPress(spotId);
           }
@@ -241,11 +245,6 @@ export function getCampusMapSpotLayersScript({
                 layerId,
                 'icon-opacity',
                 selectedId ? PIN_OPACITY_DIMMED : 1
-              );
-              window.map.setLayoutProperty(
-                layerId,
-                'icon-size',
-                pinIconSize()
               );
             });
           };

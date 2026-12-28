@@ -881,7 +881,12 @@ export const useSpotsStore = create<SpotsState>()(
   ) => {
     const requestVersion = ++spotsRequestVersion;
     const mutationVersion = spotLikeMutationVersion;
-    const hasCache = get().spotsFetchedAt !== null;
+    if (get().spots.length === 0) {
+      get().restoreCachedMapSpots({
+        schoolId: options?.cacheSchoolId,
+      });
+    }
+    const hasCache = get().spotsFetchedAt !== null || get().spots.length > 0;
 
     if (requestVersion === spotsRequestVersion) {
       set({ loading: !hasCache, error: null });

@@ -40,5 +40,7 @@ describe('getCampusMapSpotLayersScript', () => {
     expect(script).toContain("window.map.on('style.load'");
     expect(script).toContain('window.raiseSpotLayers');
     expect(script).not.toContain('getClusterExpansionZoom');
+    expect(script).toContain("window.selectSpot(null)");
+    expect(script).not.toContain('unpkg.com/leaflet');
   });
 });
