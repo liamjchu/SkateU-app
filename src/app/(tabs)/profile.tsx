@@ -1,15 +1,15 @@
 import { Feather, Octicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Image,
+    FlatList,
     InteractionManager,
-    ScrollView,
     Text,
     View
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
     Easing,
@@ -29,6 +29,7 @@ import SocialLinks from '../../components/social-links';
 import { ACHIEVEMENT_COUNT } from '../../constants/achievements';
 import { colors } from '../../constants/colors';
 import { displayableAvatarUrl } from '../../lib/avatarUrl';
+import { isFreshTimestamp, PROFILE_FRESH_MS } from '../../lib/freshness';
 import { triggerHaptic } from '../../lib/haptics';
 import { formatRelativeTime } from '../../lib/relativeTime';
 import {
@@ -82,8 +83,11 @@ function SubmittingDraftRow({
       {coverUri ? (
         <Image
           source={{ uri: coverUri }}
-          className="h-16 w-16 rounded-xl"
-          resizeMode="cover"
+          style={{ width: 64, height: 64, borderRadius: 12 }}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          allowDownscaling
+          recyclingKey={coverUri}
           accessible={false}
         />
       ) : (
@@ -248,6 +252,7 @@ export default function ProfileScreen() {
   const [updatingAvatar, setUpdatingAvatar] = useState(false);
   const [followerCount, setFollowerCount] = useState(0);
   const [followingCount, setFollowingCount] = useState(0);
+  const lastProfileRefreshAtRef = useRef(0);
   const spotToggleWidth = useSharedValue(0);
   const spotToggleIndex = useSharedValue(0);
   const showingLikedSpots = spotTab === 'liked';
@@ -305,14 +310,22 @@ export default function ProfileScreen() {
         if (cancelled) {
           return;
         }
-        if (accessToken) {
+        const shouldRefresh =
+          lastProfileRefreshAtRef.current === 0 ||
+          !isFreshTimestamp(lastProfileRefreshAtRef.current, PROFILE_FRESH_MS);
+
+        if (shouldRefresh) {
+          lastProfileRefreshAtRef.current = Date.now();
+        }
+
+        if (accessToken && shouldRefresh) {
           void fetchMySpots(accessToken);
           void fetchLikedSpots(accessToken);
         }
-        if (userId && accessToken) {
+        if (userId && accessToken && shouldRefresh) {
           void fetchProfile(userId, accessToken);
         }
-        if (userId) {
+        if (userId && shouldRefresh) {
           void refreshAchievements();
           void fetchPublicProfileView(userId, accessToken)
             .then((view) => {
@@ -519,10 +532,11 @@ export default function ProfileScreen() {
       return;
     }
 
+    lastProfileRefreshAtRef.current = 0;
     if (showingLikedSpots) {
-      fetchLikedSpots(accessToken);
+      fetchLikedSpots(accessToken, { force: true });
     } else {
-      fetchMySpots(accessToken);
+      fetchMySpots(accessToken, { force: true });
     }
   };
 
@@ -608,11 +622,21 @@ export default function ProfileScreen() {
           </View>
         </View>
       ) : (
-      <ScrollView
+      <FlatList
         className="flex-1"
         contentContainerClassName="self-center w-full max-w-[720px] px-6 pb-10 pt-6"
         showsVerticalScrollIndicator={false}
-      >
+        data={
+          showingDrafts || showingAchievements ? [] : displayedSpots
+        }
+        keyExtractor={(spot) => spot.id}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        removeClippedSubviews
+        extraData={{ showingLikedSpots, reviewingSpotIds, deletingId }}
+        ListHeaderComponent={
+          <>
         <ProfileIdentityCard
           uri={avatarUrl}
           rank={rankFromXp(xpTotal)}
@@ -850,8 +874,11 @@ export default function ProfileScreen() {
                       {coverUri ? (
                         <Image
                           source={{ uri: coverUri }}
-                          className="h-16 w-16 rounded-xl"
-                          resizeMode="cover"
+                          style={{ width: 64, height: 64, borderRadius: 12 }}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          allowDownscaling
+                          recyclingKey={coverUri}
                           accessible={false}
                         />
                       ) : (
@@ -958,85 +985,87 @@ export default function ProfileScreen() {
                 : 'No spots yet. Hit + on a campus map to add one.'}
             </Text>
           </View>
-        ) : (
+        ) : !showingLikedSpots && submittingDrafts.length > 0 ? (
           <View className="mt-3">
-            {!showingLikedSpots
-              ? submittingDrafts.map((draft) => (
-                  <SubmittingDraftRow
-                    key={draft.id}
-                    draft={draft}
-                    onCancel={handleCancelSubmittingDraft}
-                    emptyIcon="image"
-                  />
-                ))
-              : null}
-            {displayedSpots.map((spot) => {
-              const reviewing = reviewingSpotIds.includes(spot.id);
-
-              return (
-              <ProfileSpotRow
-                key={spot.id}
-                spot={spot}
-                onPress={() => handleSpotPress(spot)}
-                statusHint={reviewing ? 'Reviewing…' : undefined}
-                busy={reviewing}
-                trailing={
-                  showingLikedSpots ? (
-                    <FeedbackPressable
-                      haptic="light"
-                      onPress={() => handleUnlike(spot)}
-                      className="ml-2 h-12 w-12 items-center justify-center rounded-full bg-accent"
-                      accessibilityLabel={`Unlike ${spot.name}`}
-                      accessibilityRole="button"
-                    >
-                      <Octicons name="heart-fill" size={17} color={colors.brand} />
-                    </FeedbackPressable>
-                  ) : reviewing || deletingId === spot.id ? (
-                    <View
-                      accessible
-                      accessibilityRole="progressbar"
-                      accessibilityLabel={
-                        reviewing
-                          ? `Reviewing ${spot.name}`
-                          : `Deleting ${spot.name}`
-                      }
-                      className="ml-2 h-12 w-12 items-center justify-center"
-                    >
-                      <ActivityIndicator size="small" color={colors.ink} />
-                    </View>
-                  ) : (
-                    <View className="ml-2 flex-row">
-                      <FeedbackPressable
-                        haptic="light"
-                        onPress={() => handleEdit(spot)}
-                        className="h-12 w-12 items-center justify-center rounded-full"
-                        accessibilityLabel={`Edit ${spot.name}`}
-                        accessibilityRole="button"
-                      >
-                        <Feather name="edit-2" size={17} color={colors.ink} />
-                      </FeedbackPressable>
-                      <FeedbackPressable
-                        onPress={() => handleDelete(spot)}
-                        className="h-12 w-12 items-center justify-center rounded-full"
-                        accessibilityLabel={`Delete ${spot.name}`}
-                        accessibilityRole="button"
-                      >
-                        <Feather name="trash-2" size={17} color={colors.errorText} />
-                      </FeedbackPressable>
-                    </View>
-                  )
-                }
+            {submittingDrafts.map((draft) => (
+              <SubmittingDraftRow
+                key={draft.id}
+                draft={draft}
+                onCancel={handleCancelSubmittingDraft}
+                emptyIcon="image"
               />
-              );
-            })}
+            ))}
           </View>
+        ) : (
+          <View className="mt-3" />
         )
         ) : null}
+          </>
+        }
+        renderItem={({ item: spot }) => {
+          const reviewing = reviewingSpotIds.includes(spot.id);
 
-        <View className="mt-8 items-center">
-          <SocialLinks showCaption />
-        </View>
-      </ScrollView>
+          return (
+            <ProfileSpotRow
+              spot={spot}
+              onPress={() => handleSpotPress(spot)}
+              statusHint={reviewing ? 'Reviewing…' : undefined}
+              busy={reviewing}
+              trailing={
+                showingLikedSpots ? (
+                  <FeedbackPressable
+                    haptic="light"
+                    onPress={() => handleUnlike(spot)}
+                    className="ml-2 h-12 w-12 items-center justify-center rounded-full bg-accent"
+                    accessibilityLabel={`Unlike ${spot.name}`}
+                    accessibilityRole="button"
+                  >
+                    <Octicons name="heart-fill" size={17} color={colors.brand} />
+                  </FeedbackPressable>
+                ) : reviewing || deletingId === spot.id ? (
+                  <View
+                    accessible
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={
+                      reviewing
+                        ? `Reviewing ${spot.name}`
+                        : `Deleting ${spot.name}`
+                    }
+                    className="ml-2 h-12 w-12 items-center justify-center"
+                  >
+                    <ActivityIndicator size="small" color={colors.ink} />
+                  </View>
+                ) : (
+                  <View className="ml-2 flex-row">
+                    <FeedbackPressable
+                      haptic="light"
+                      onPress={() => handleEdit(spot)}
+                      className="h-12 w-12 items-center justify-center rounded-full"
+                      accessibilityLabel={`Edit ${spot.name}`}
+                      accessibilityRole="button"
+                    >
+                      <Feather name="edit-2" size={17} color={colors.ink} />
+                    </FeedbackPressable>
+                    <FeedbackPressable
+                      onPress={() => handleDelete(spot)}
+                      className="h-12 w-12 items-center justify-center rounded-full"
+                      accessibilityLabel={`Delete ${spot.name}`}
+                      accessibilityRole="button"
+                    >
+                      <Feather name="trash-2" size={17} color={colors.errorText} />
+                    </FeedbackPressable>
+                  </View>
+                )
+              }
+            />
+          );
+        }}
+        ListFooterComponent={
+          <View className="mt-8 items-center">
+            <SocialLinks showCaption />
+          </View>
+        }
+      />
       )}
     </View>
   );

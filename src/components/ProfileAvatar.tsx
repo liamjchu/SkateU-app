@@ -1,5 +1,6 @@
 import { Feather } from '@expo/vector-icons';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 import { colors } from '../constants/colors';
 import { displayableAvatarUrl } from '../lib/avatarUrl';
 import {
@@ -70,6 +71,10 @@ export default function ProfileAvatar({
         {displayUri ? (
           <Image
             source={{ uri: displayUri }}
+            recyclingKey={displayUri}
+            cachePolicy="memory-disk"
+            allowDownscaling
+            contentFit="cover"
             style={{ width: size, height: size, borderRadius: radius }}
             accessible={false}
           />

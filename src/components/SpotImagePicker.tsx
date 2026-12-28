@@ -1,10 +1,10 @@
 import { Feather } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
-    Image,
     ScrollView,
     Text,
     View,
@@ -273,8 +273,11 @@ export default function SpotImagePicker({
                   >
                     <Image
                       source={{ uri }}
-                      resizeMode="cover"
-                      className="h-full w-full"
+                      contentFit="cover"
+                      cachePolicy="memory-disk"
+                      allowDownscaling
+                      recyclingKey={uri}
+                      style={{ width: '100%', height: '100%' }}
                       accessible={false}
                     />
                   </FeedbackPressable>

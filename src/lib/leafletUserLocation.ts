@@ -117,7 +117,13 @@ export function getLeafletUserLocationScript(): string {
             renderUserLocation();
           };
 
-          window.goToUserLocation = function (zoom) {
+          window.goToUserLocation = function (zoom, lat, lng) {
+            var nextLat = Number(lat);
+            var nextLng = Number(lng);
+            if (isFinite(nextLat) && isFinite(nextLng)) {
+              userLatLng = { lat: nextLat, lng: nextLng };
+              renderUserLocation();
+            }
             if (!window.map || !userLatLng) return;
             var nextZoom =
               typeof zoom === 'number' && isFinite(zoom)
@@ -133,6 +139,12 @@ export function getLeafletUserLocationScript(): string {
             window.onMapReady(setupUserLocationLayers);
           } else if (window.map) {
             window.map.once('load', setupUserLocationLayers);
+          }
+          if (window.map && typeof window.map.on === 'function') {
+            window.map.on('style.load', function () {
+              layersReady = false;
+              setupUserLocationLayers();
+            });
           }
         })();
 `;
@@ -158,7 +170,22 @@ export function buildSetUserLocationJavascript(
 export const CLEAR_USER_LOCATION_JAVASCRIPT =
   'if (window.clearUserLocation) { window.clearUserLocation(); } true;';
 
-export function buildGoToUserLocationJavascript(zoom?: number): string {
+export function buildGoToUserLocationJavascript(
+  zoom?: number,
+  latitude?: number,
+  longitude?: number
+): string {
+  const zoomArg =
+    zoom != null && Number.isFinite(zoom) ? String(zoom) : 'undefined';
+  if (
+    latitude != null &&
+    longitude != null &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude)
+  ) {
+    return `if (window.goToUserLocation) { window.goToUserLocation(${zoomArg}, ${latitude}, ${longitude}); } true;`;
+  }
+
   if (zoom != null && Number.isFinite(zoom)) {
     return `if (window.goToUserLocation) { window.goToUserLocation(${zoom}); } true;`;
   }

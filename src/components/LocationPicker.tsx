@@ -15,6 +15,7 @@ import { colors } from '../constants/colors';
 import { useIsTabletLayout } from '../hooks/useIsTabletLayout';
 import { useUserLocation } from '../hooks/useUserLocation';
 import { goToMyLocation } from '../lib/goToMyLocation';
+import { useLocationStore } from '../store/locationStore';
 import {
     buildGoToUserLocationJavascript,
     buildSetUserLocationJavascript,
@@ -147,14 +148,29 @@ export default function LocationPicker({
       hasCoords: Boolean(userLocation),
       requestPermission: requestUserLocationPermission,
       onGoToLocation: () => {
-        if (mapStatus === 'degraded') {
-          if (userLocation) {
-            setSelectedLatitude(userLocation.latitude);
-            setSelectedLongitude(userLocation.longitude);
-          }
+        const coords = useLocationStore.getState().coords ?? userLocation;
+        if (!coords) {
           return;
         }
-        webViewRef.current?.injectJavaScript(buildGoToUserLocationJavascript());
+        if (mapStatus === 'degraded') {
+          setSelectedLatitude(coords.latitude);
+          setSelectedLongitude(coords.longitude);
+          return;
+        }
+        webViewRef.current?.injectJavaScript(
+          buildSetUserLocationJavascript(
+            coords.latitude,
+            coords.longitude,
+            coords.accuracy
+          )
+        );
+        webViewRef.current?.injectJavaScript(
+          buildGoToUserLocationJavascript(
+            undefined,
+            coords.latitude,
+            coords.longitude
+          )
+        );
       },
     });
   }, [

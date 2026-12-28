@@ -10,6 +10,7 @@ import {
     nearestSchool,
     nearestSchoolWithin,
     parseMapRouteFocus,
+    resolveMapOpenFocus,
     schoolFromSpot,
 } from '../mapFocus';
 
@@ -72,6 +73,70 @@ describe('densestSchool', () => {
         makeSchool('c', 9),
       ])?.id
     ).toBe('a');
+  });
+});
+
+describe('resolveMapOpenFocus', () => {
+  const waiting = {
+    hasUserChosenFocus: false,
+    appliedInitialFocus: false,
+    appliedFallbackFocus: false,
+    userLatitude: null,
+    userLongitude: null,
+    locationStatus: 'requesting' as const,
+    schoolsHydrated: true,
+    gpsWaitExpired: false,
+  };
+
+  it('waits for GPS instead of opening on the Brown fallback', () => {
+    expect(resolveMapOpenFocus(waiting)).toEqual({ action: 'wait' });
+  });
+
+  it('opens on the user location when a GPS fix is ready', () => {
+    expect(
+      resolveMapOpenFocus({
+        ...waiting,
+        userLatitude: 37.77,
+        userLongitude: -122.42,
+        locationStatus: 'ready',
+      })
+    ).toEqual({
+      action: 'gps',
+      latitude: 37.77,
+      longitude: -122.42,
+    });
+  });
+
+  it('lets a late GPS fix replace the densest-campus fallback', () => {
+    expect(
+      resolveMapOpenFocus({
+        ...waiting,
+        appliedInitialFocus: true,
+        appliedFallbackFocus: true,
+        userLatitude: 37.77,
+        userLongitude: -122.42,
+        locationStatus: 'ready',
+      })
+    ).toEqual({
+      action: 'gps',
+      latitude: 37.77,
+      longitude: -122.42,
+    });
+  });
+
+  it('falls back only after location is denied or the GPS wait expires', () => {
+    expect(
+      resolveMapOpenFocus({
+        ...waiting,
+        locationStatus: 'denied',
+      })
+    ).toEqual({ action: 'fallback' });
+    expect(
+      resolveMapOpenFocus({
+        ...waiting,
+        gpsWaitExpired: true,
+      })
+    ).toEqual({ action: 'fallback' });
   });
 });
 

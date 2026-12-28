@@ -21,7 +21,11 @@ type MapFocusState = {
   setCoordinateFocus: (
     latitude: number,
     longitude: number,
-    options?: { spotId?: string | null; school?: School | null }
+    options?: {
+      spotId?: string | null;
+      school?: School | null;
+      chosen?: boolean;
+    }
   ) => void;
   setSpotFocus: (spot: Spot) => void;
   applyRouteParams: (
@@ -61,7 +65,7 @@ export const useMapFocusStore = create<MapFocusState>((set, get) => ({
       longitude,
       spotId: options?.spotId ?? null,
       cameraGeneration: get().cameraGeneration + 1,
-      hasUserChosenFocus: true,
+      hasUserChosenFocus: options?.chosen !== false,
     });
   },
   setSpotFocus: (spot) => {

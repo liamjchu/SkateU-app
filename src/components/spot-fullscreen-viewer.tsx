@@ -184,16 +184,19 @@ function SpotPhotoStage({
           }}
         >
           {uris.map((uri, photoIndex) => (
-            <ZoomablePhoto
-              key={`${uri}-${photoIndex}`}
-              uri={uri}
-              width={width}
-              height={height}
-              paging
-              onClose={onClose}
-              onZoomChange={handleZoomChange}
-              accessibilityLabel={`Photo ${photoIndex + 1} of ${uris.length} of ${name}`}
-            />
+            <View key={`${uri}-${photoIndex}`} style={{ width, height }}>
+              {Math.abs(photoIndex - index) <= 1 ? (
+                <ZoomablePhoto
+                  uri={uri}
+                  width={width}
+                  height={height}
+                  paging
+                  onClose={onClose}
+                  onZoomChange={handleZoomChange}
+                  accessibilityLabel={`Photo ${photoIndex + 1} of ${uris.length} of ${name}`}
+                />
+              ) : null}
+            </View>
           ))}
         </ScrollView>
       ) : (

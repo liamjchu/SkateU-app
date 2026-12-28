@@ -12,12 +12,10 @@ type SchoolsLookupResponse = {
 export function useHydrateFavoriteSchools() {
   const schools = useSchools((state) => state.schools);
   const upsertSchool = useSchools((state) => state.upsertSchool);
-  const {
-    favoriteSchoolIds,
-    favoriteSchools: storedFavoriteSchools,
-    hasHydrated: hasHydratedFavorites,
-    upsertFavoriteSchool,
-  } = useFavorites();
+  const favoriteSchoolIds = useFavorites((state) => state.favoriteSchoolIds);
+  const storedFavoriteSchools = useFavorites((state) => state.favoriteSchools);
+  const hasHydratedFavorites = useFavorites((state) => state.hasHydrated);
+  const upsertFavoriteSchool = useFavorites((state) => state.upsertFavoriteSchool);
 
   const [isHydrating, setIsHydrating] = useState(true);
   const [error, setError] = useState('');

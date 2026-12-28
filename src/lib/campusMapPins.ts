@@ -298,6 +298,12 @@ export function getCampusMapPinScript(): string {
             }
 
             window.selectedSpotId = nextId;
+            if (typeof window.syncSelectedSpotMarker === 'function') {
+              window.syncSelectedSpotMarker(nextId);
+            }
+            if (typeof window.applySpotSelectionPaint === 'function') {
+              window.applySpotSelectionPaint(nextId);
+            }
             var markerIds = Object.keys(window.markers || {});
             var animate = !sameSelection && pop;
 

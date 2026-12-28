@@ -22,8 +22,14 @@ export const useFeedSeenStore = create<FeedSeenState>()(
         if (spotId.length === 0) {
           return;
         }
+        const current = get().seenSpotIds;
+        // Viewability can fire repeatedly for the same visible spot. Skip the
+        // persist write when that id is already the most recent.
+        if (current[current.length - 1] === spotId) {
+          return;
+        }
         set({
-          seenSpotIds: rememberSeenSpotIds(get().seenSpotIds, spotId),
+          seenSpotIds: rememberSeenSpotIds(current, spotId),
         });
       },
     }),

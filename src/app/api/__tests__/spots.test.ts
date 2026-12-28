@@ -474,6 +474,25 @@ describe('GET /api/spots', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('still queries when padding pushes a camera just over the search max', async () => {
+    setConfigured();
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
+      jsonResponse([])
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request(
+        'https://app.test/api/spots?minLat=40&maxLat=44.16&minLng=-72&maxLng=-65.76'
+      )
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ spots: [] });
+    expect(fetchMock).toHaveBeenCalled();
+    const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(spotsUrl.searchParams.get('and')).toContain('latitude.gte.');
+  });
+
   it('returns 200 with an empty collection when no rows match the viewport', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) => jsonResponse([]));

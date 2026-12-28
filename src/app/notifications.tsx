@@ -142,6 +142,10 @@ export default function NotificationsScreen() {
           data={items}
           keyExtractor={(item) => item.id}
           className="flex-1"
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          removeClippedSubviews
           renderItem={({ item, index }) => (
             <NotificationRow
               notification={item}

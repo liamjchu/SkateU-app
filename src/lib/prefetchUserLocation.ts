@@ -32,9 +32,8 @@ export async function prefetchUserLocation(
     return;
   }
   if (!permission.granted) {
-    if (useLocationStore.getState().status === 'idle') {
-      useLocationStore.getState().setStatus('denied');
-    }
+    // Leave idle so the map can wait for a prompt instead of falling back to
+    // the Brown bootstrap camera.
     return;
   }
 

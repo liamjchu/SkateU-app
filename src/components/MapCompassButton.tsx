@@ -1,10 +1,11 @@
 import { View, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { colors } from '../constants/colors';
+import { useMapBearingStore } from '../store/mapBearingStore';
 import FeedbackPressable from './FeedbackPressable';
 
 type MapCompassButtonProps = {
-  bearing: number;
+  bearing?: number;
   disabled?: boolean;
   onPress: () => void;
   size?: 'md' | 'sm';
@@ -16,6 +17,8 @@ export default function MapCompassButton({
   onPress,
   size = 'md',
 }: MapCompassButtonProps) {
+  const storeBearing = useMapBearingStore((state) => state.bearing);
+  const resolvedBearing = bearing ?? storeBearing;
   const compact = size === 'sm';
   const iconSize = compact ? 22 : 26;
 
@@ -37,7 +40,7 @@ export default function MapCompassButton({
     >
       <View
         accessible={false}
-        style={{ transform: [{ rotate: `${-bearing}deg` }] }}
+        style={{ transform: [{ rotate: `${-resolvedBearing}deg` }] }}
       >
         <Svg width={iconSize} height={iconSize} viewBox="0 0 24 24">
           <Path

@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { captureAnalyticsEvent } from '../lib/analytics';
 import { getApiUrl } from '../lib/api';
 import { getClientStorage } from '../lib/clientStorage';
+import { isFreshTimestamp, USER_SPOTS_FRESH_MS } from '../lib/freshness';
 import { HOME_SPOTS_PAGE_SIZE } from '../lib/homeFeed';
 import {
   boundsQueryString,
@@ -99,8 +100,14 @@ type SpotsState = {
     accessToken: string,
     options?: { signal?: AbortSignal }
   ) => Promise<Spot>;
-  fetchMySpots: (accessToken: string) => Promise<void>;
-  fetchLikedSpots: (accessToken: string) => Promise<void>;
+  fetchMySpots: (
+    accessToken: string,
+    options?: { force?: boolean }
+  ) => Promise<void>;
+  fetchLikedSpots: (
+    accessToken: string,
+    options?: { force?: boolean }
+  ) => Promise<void>;
   toggleSpotLike: (
     id: string,
     likedByUser: boolean,
@@ -155,6 +162,10 @@ const LIKED_SPOTS_LOAD_FAILED_ERROR = 'Couldn’t load liked spots right now.';
 let spotsRequestVersion = 0;
 let mySpotsRequestVersion = 0;
 let likedSpotsRequestVersion = 0;
+let mySpotsFetchedAtMs = 0;
+let likedSpotsFetchedAtMs = 0;
+let mySpotsInFlight: Promise<void> | null = null;
+let likedSpotsInFlight: Promise<void> | null = null;
 let spotLikeMutationVersion = 0;
 let likeIntentEpoch = 0;
 
@@ -960,14 +971,52 @@ export const useSpotsStore = create<SpotsState>()(
       school_id: data.spot.schoolId ?? input.schoolId,
     });
 
-    return data.spot;
+    const created = data.spot;
+    set((state) => {
+      const inViewport =
+        state.mapBounds !== null &&
+        boundsContainPoint(
+          state.mapBounds,
+          created.latitude,
+          created.longitude
+        );
+
+      return {
+        mySpots: [created, ...state.mySpots.filter((spot) => spot.id !== created.id)],
+        mySpotsOwnerId: state.sessionUserId,
+        spots: inViewport
+          ? [created, ...state.spots.filter((spot) => spot.id !== created.id)]
+          : state.spots,
+        recentSpots: isRecentFeedEligibleSpot(created)
+          ? [
+              created,
+              ...state.recentSpots.filter((spot) => spot.id !== created.id),
+            ]
+          : state.recentSpots,
+      };
+    });
+
+    return created;
   },
 
-  fetchMySpots: async (accessToken: string) => {
-    const requestVersion = ++mySpotsRequestVersion;
-    const mutationVersion = spotLikeMutationVersion;
+  fetchMySpots: async (accessToken: string, options?: { force?: boolean }) => {
+    if (!options?.force && mySpotsInFlight) {
+      return mySpotsInFlight;
+    }
+
     const hasCache =
       get().mySpotsOwnerId === get().sessionUserId && get().mySpots.length > 0;
+    if (
+      !options?.force &&
+      hasCache &&
+      isFreshTimestamp(mySpotsFetchedAtMs, USER_SPOTS_FRESH_MS)
+    ) {
+      return;
+    }
+
+    const request = (async () => {
+    const requestVersion = ++mySpotsRequestVersion;
+    const mutationVersion = spotLikeMutationVersion;
     set({ myLoading: !hasCache, myError: null });
 
     try {
@@ -997,6 +1046,7 @@ export const useSpotsStore = create<SpotsState>()(
         myLoading: false,
         myError: null,
       });
+      mySpotsFetchedAtMs = Date.now();
     } catch (error) {
       if (
         requestVersion !== mySpotsRequestVersion ||
@@ -1017,13 +1067,36 @@ export const useSpotsStore = create<SpotsState>()(
             : MY_SPOTS_LOAD_FAILED_ERROR,
       });
     }
+    })();
+
+    mySpotsInFlight = request;
+    try {
+      await request;
+    } finally {
+      if (mySpotsInFlight === request) {
+        mySpotsInFlight = null;
+      }
+    }
   },
 
-  fetchLikedSpots: async (accessToken: string) => {
-    const requestVersion = ++likedSpotsRequestVersion;
-    const mutationVersion = spotLikeMutationVersion;
+  fetchLikedSpots: async (accessToken: string, options?: { force?: boolean }) => {
+    if (!options?.force && likedSpotsInFlight) {
+      return likedSpotsInFlight;
+    }
+
     const hasCache =
       get().mySpotsOwnerId === get().sessionUserId && get().likedSpots.length > 0;
+    if (
+      !options?.force &&
+      hasCache &&
+      isFreshTimestamp(likedSpotsFetchedAtMs, USER_SPOTS_FRESH_MS)
+    ) {
+      return;
+    }
+
+    const request = (async () => {
+    const requestVersion = ++likedSpotsRequestVersion;
+    const mutationVersion = spotLikeMutationVersion;
     set({ likedLoading: !hasCache, likedError: null });
 
     try {
@@ -1048,6 +1121,7 @@ export const useSpotsStore = create<SpotsState>()(
       }
 
       set({ likedSpots: data.spots ?? [], likedLoading: false, likedError: null });
+      likedSpotsFetchedAtMs = Date.now();
     } catch (error) {
       if (
         requestVersion !== likedSpotsRequestVersion ||
@@ -1066,6 +1140,16 @@ export const useSpotsStore = create<SpotsState>()(
             ? error.message
             : LIKED_SPOTS_LOAD_FAILED_ERROR,
       });
+    }
+    })();
+
+    likedSpotsInFlight = request;
+    try {
+      await request;
+    } finally {
+      if (likedSpotsInFlight === request) {
+        likedSpotsInFlight = null;
+      }
     }
   },
 
@@ -1397,11 +1481,15 @@ export const useSpotsStore = create<SpotsState>()(
 
   clearMySpots: () => {
     mySpotsRequestVersion += 1;
+    mySpotsFetchedAtMs = 0;
+    mySpotsInFlight = null;
     set({ mySpots: [], mySpotsOwnerId: null, myLoading: false, myError: null });
   },
 
   clearLikedSpots: () => {
     likedSpotsRequestVersion += 1;
+    likedSpotsFetchedAtMs = 0;
+    likedSpotsInFlight = null;
     spotLikeMutationVersion += 1;
     clearSpotLikeIntents();
     set((state) => ({
@@ -1426,6 +1514,10 @@ export const useSpotsStore = create<SpotsState>()(
     mySpotsRequestVersion += 1;
     likedSpotsRequestVersion += 1;
     spotLikeMutationVersion += 1;
+    mySpotsFetchedAtMs = 0;
+    likedSpotsFetchedAtMs = 0;
+    mySpotsInFlight = null;
+    likedSpotsInFlight = null;
     clearSpotLikeIntents();
     set({
       spots: [],

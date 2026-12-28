@@ -187,19 +187,23 @@ function RootLayout() {
   useEffect(() => {
     // Persistent saved schools are browser/device state, so restore them only
     // after client mounting instead of during the web server render.
+    // First paint only needs the caches that Home and routing read. The rest
+    // can finish hydrating after the overlay is allowed to dismiss.
     void Promise.all([
       useFavorites.persist.rehydrate(),
-      useFeedSeenStore.persist.rehydrate(),
-      useDraftSpotsStore.persist.rehydrate(),
       useSpotsStore.persist.rehydrate(),
       useSchools.persist.rehydrate(),
-      useCommentsStore.persist.rehydrate(),
       useProfileStore.persist.rehydrate(),
       useBlocksStore.persist.rehydrate(),
-      useXpFeedbackStore.persist.rehydrate(),
     ]).finally(() => {
       setCachesReady(true);
     });
+    void Promise.all([
+      useFeedSeenStore.persist.rehydrate(),
+      useDraftSpotsStore.persist.rehydrate(),
+      useCommentsStore.persist.rehydrate(),
+      useXpFeedbackStore.persist.rehydrate(),
+    ]);
   }, []);
 
   useEffect(() => {

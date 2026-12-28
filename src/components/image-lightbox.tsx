@@ -93,16 +93,19 @@ export default function ImageLightbox({
             }}
           >
             {uris.map((uri, photoIndex) => (
-              <ZoomablePhoto
-                key={`${uri}-${photoIndex}`}
-                uri={uri}
-                width={width}
-                height={height}
-                paging
-                onClose={onClose}
-                onZoomChange={setZoomed}
-                accessibilityLabel={accessibilityLabel}
-              />
+              <View key={`${uri}-${photoIndex}`} style={{ width, height }}>
+                {Math.abs(photoIndex - index) <= 1 ? (
+                  <ZoomablePhoto
+                    uri={uri}
+                    width={width}
+                    height={height}
+                    paging
+                    onClose={onClose}
+                    onZoomChange={setZoomed}
+                    accessibilityLabel={accessibilityLabel}
+                  />
+                ) : null}
+              </View>
             ))}
           </ScrollView>
         ) : (

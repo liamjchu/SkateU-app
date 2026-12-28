@@ -1,4 +1,5 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
+import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import { colors } from '../constants/colors';
 import type { NearbySchoolsStatus } from '../hooks/useNearbySchools';
@@ -7,6 +8,7 @@ import {
   type NearbyOrigin,
 } from '../lib/nearbySchools';
 import { formatSchoolPlace } from '../lib/schoolPlace';
+import { prefetchRemoteImages } from '../lib/prefetchRemoteImages';
 import { formatDistanceFromMeters } from '../lib/spotDistance';
 import type { School } from '../types/school';
 import FeedbackPressable from './FeedbackPressable';
@@ -135,6 +137,13 @@ export default function NearbySchoolsRail({
 }: NearbySchoolsRailProps) {
   const needsLocation =
     status === 'prompt' || status === 'denied' || status === 'unavailable';
+
+  useEffect(() => {
+    prefetchRemoteImages(
+      schools.map((school) => school.spotImageUrl),
+      'card'
+    );
+  }, [schools]);
 
   return (
     <HomeFeedRail

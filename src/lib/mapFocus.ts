@@ -29,6 +29,79 @@ export function isUnsetMapCenter(
   );
 }
 
+export type MapOpenLocationStatus =
+  | 'idle'
+  | 'requesting'
+  | 'ready'
+  | 'denied'
+  | 'unavailable';
+
+export type MapOpenFocusDecision =
+  | { action: 'keep' }
+  | { action: 'wait' }
+  | { action: 'gps'; latitude: number; longitude: number }
+  | { action: 'fallback' };
+
+/** How long the map may sit on the Brown bootstrap while GPS starts. */
+export const MAP_GPS_WAIT_MS = 4000;
+
+/**
+ * Picks the first camera for the explore map. GPS wins over the densest-campus
+ * fallback, and a late GPS fix can still replace that fallback.
+ */
+export function resolveMapOpenFocus(input: {
+  hasUserChosenFocus: boolean;
+  appliedInitialFocus: boolean;
+  appliedFallbackFocus: boolean;
+  userLatitude: number | null;
+  userLongitude: number | null;
+  locationStatus: MapOpenLocationStatus;
+  schoolsHydrated: boolean;
+  gpsWaitExpired: boolean;
+}): MapOpenFocusDecision {
+  const userLatitude = input.userLatitude;
+  const userLongitude = input.userLongitude;
+  const hasGps =
+    userLatitude != null &&
+    userLongitude != null &&
+    Number.isFinite(userLatitude) &&
+    Number.isFinite(userLongitude);
+
+  if (input.hasUserChosenFocus) {
+    return { action: 'keep' };
+  }
+
+  if (
+    hasGps &&
+    userLatitude != null &&
+    userLongitude != null &&
+    (!input.appliedInitialFocus || input.appliedFallbackFocus)
+  ) {
+    return {
+      action: 'gps',
+      latitude: userLatitude,
+      longitude: userLongitude,
+    };
+  }
+
+  if (input.appliedInitialFocus) {
+    return { action: 'keep' };
+  }
+
+  const waitingForGps =
+    !input.gpsWaitExpired &&
+    (input.locationStatus === 'idle' || input.locationStatus === 'requesting');
+  if (waitingForGps) {
+    return { action: 'wait' };
+  }
+
+  if (!input.schoolsHydrated) {
+    return { action: 'wait' };
+  }
+
+  return { action: 'fallback' };
+}
+
 /** @deprecated Prefer NEAREST_SCHOOL_MAX_METERS from nearbySchools. */
 export const ADD_SPOT_NEAREST_SCHOOL_MAX_METERS = NEAREST_SCHOOL_MAX_METERS;
 

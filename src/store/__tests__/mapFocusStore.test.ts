@@ -42,6 +42,15 @@ describe('mapFocusStore', () => {
     expect(useMapFocusStore.getState().hasUserChosenFocus).toBe(true);
   });
 
+  it('can center on GPS without treating it as a user-chosen campus', () => {
+    useMapFocusStore.getState().setCoordinateFocus(37.77, -122.42, {
+      chosen: false,
+    });
+    expect(useMapFocusStore.getState().latitude).toBe(37.77);
+    expect(useMapFocusStore.getState().longitude).toBe(-122.42);
+    expect(useMapFocusStore.getState().hasUserChosenFocus).toBe(false);
+  });
+
   it('ignores empty route params so a dismissed campus stays dismissed', () => {
     useMapFocusStore.getState().setSchoolFocus(school);
     useMapFocusStore.getState().dismissSchool();

@@ -100,8 +100,6 @@ export function getMapLibreBaseCss(): string {
     .maplibregl-ctrl-attrib { display: none; }
     .maplibregl-canvas { outline: none; }
     .maplibregl-marker { background: none; border: none; }
-    #map:not(.satellite) .maplibregl-canvas { filter: brightness(.9); }
-    #map.satellite .maplibregl-canvas { filter: brightness(.8); }
     #map.tiles-degraded .maplibregl-canvas { filter: none; }`;
 }
 
@@ -184,6 +182,9 @@ export function getCreateMapLibreMapScript({
               visibility: window.currentLayer === 'satellite' ? 'visible' : 'none',
             },
           });
+          if (typeof window.raiseSpotLayers === 'function') {
+            window.raiseSpotLayers();
+          }
         };
 
         window.setMapLayer = function (selectedLayerName) {
@@ -243,6 +244,7 @@ export function getCreateMapLibreMapScript({
         };
 
         var bearingFrame = null;
+        var lastBearingPost = 0;
         window.postMapBearing = function () {
           window.postToNative({
             type: 'BEARING_CHANGED',
@@ -253,6 +255,9 @@ export function getCreateMapLibreMapScript({
           if (bearingFrame) return;
           bearingFrame = requestAnimationFrame(function () {
             bearingFrame = null;
+            var now = Date.now();
+            if (now - lastBearingPost < 80) return;
+            lastBearingPost = now;
             window.postMapBearing();
           });
         };
@@ -283,6 +288,9 @@ export function getCreateMapLibreMapScript({
               window.map.setStyle(style);
               window.map.once('idle', function () {
                 window.ensureSatelliteOverlay();
+                if (typeof window.ensureSpotLayers === 'function') {
+                  window.ensureSpotLayers();
+                }
                 if (window.currentLayer === 'satellite') {
                   window.setMapLayer('satellite');
                 }

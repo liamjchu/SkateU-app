@@ -27,7 +27,8 @@ import {
 import { hasBlockEitherWay } from './followGraph';
 import { isUnsetMapCenter } from '../../lib/mapFocus';
 import {
-  isSearchableViewport,
+  clampViewportToMaxSearch,
+  isGlobeViewport,
   mapViewportBoundsFilter,
   MAP_VIEWPORT_SPOTS_LIMIT,
   parseMapViewportBounds,
@@ -1459,10 +1460,15 @@ export async function GET(request: Request): Promise<Response> {
   const hasBoundParam = ['minLat', 'maxLat', 'minLng', 'maxLng'].some((key) =>
     url.searchParams.has(key)
   );
-  const bounds = parseMapViewportBounds(url.searchParams);
-  if (hasBoundParam && (!bounds || !isSearchableViewport(bounds))) {
+  const parsedBounds = parseMapViewportBounds(url.searchParams);
+  if (hasBoundParam && (!parsedBounds || isGlobeViewport(parsedBounds))) {
     return Response.json({ spots: [] });
   }
+  // Padding and slightly zoomed-out cameras can land just over the search
+  // max. Clamp those instead of returning an empty list.
+  const bounds = parsedBounds
+    ? clampViewportToMaxSearch(parsedBounds)
+    : null;
 
   try {
     const viewer = await resolveViewerAndBlocks(request, config);

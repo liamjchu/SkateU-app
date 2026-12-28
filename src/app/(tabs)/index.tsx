@@ -44,7 +44,14 @@ import {
     isHomeFeedScrolled,
 } from '../../lib/homeLogoTap';
 import { openSchoolOnMap, openSpotOnMap } from '../../lib/mapNavigation';
-import { prefetchRemoteImages } from '../../lib/prefetchRemoteImages';
+import {
+    prefetchAvatarImages,
+    prefetchRemoteImages,
+} from '../../lib/prefetchRemoteImages';
+import {
+    FAVORITE_SCHOOLS_FRESH_MS,
+    isFreshTimestamp,
+} from '../../lib/freshness';
 import { formatSchoolPlace } from '../../lib/schoolPlace';
 import { toMutationError, toUserFacingError } from '../../lib/userFacingError';
 import { guardedNavigate, useGuardedRouter } from '../../lib/navigationGuard';
@@ -68,6 +75,10 @@ type SchoolsSearchResponse = {
   schools: School[];
 };
 
+function HomeFeedSeparator() {
+  return <View className="h-4" />;
+}
+
 const HEADER_LOGO_HEIGHT = (44 * 2) / 3;
 const HEADER_LOGO_WIDTH = (195 / 36) * HEADER_LOGO_HEIGHT;
 const POPULAR_FILTER = 'all' as const;
@@ -75,7 +86,10 @@ const POPULAR_FILTER = 'all' as const;
 export default function HomeScreen() {
   const router = useGuardedRouter();
   const insets = useSafeAreaInsets();
-  const { upsertSchool, popularSchools: cachedPopularSchools, popularFilter, setPopularFeed } = useSchools();
+  const upsertSchool = useSchools((state) => state.upsertSchool);
+  const cachedPopularSchools = useSchools((state) => state.popularSchools);
+  const popularFilter = useSchools((state) => state.popularFilter);
+  const setPopularFeed = useSchools((state) => state.setPopularFeed);
   const session = useAuthStore((state) => state.session);
   const authInitializing = useAuthStore((state) => state.initializing);
   const toggleSpotLike = useSpotsStore((state) => state.toggleSpotLike);
@@ -92,19 +106,19 @@ export default function HomeScreen() {
     recentSpots.length,
     loadMoreRecentSpots
   );
-  const {
-    favoriteSchoolIds,
-    hasHydrated: hasHydratedFavorites,
-    toggleFavoriteSchool,
-    upsertFavoriteSchool,
-  } = useFavorites();
+  const favoriteSchoolIds = useFavorites((state) => state.favoriteSchoolIds);
+  const hasHydratedFavorites = useFavorites((state) => state.hasHydrated);
+  const toggleFavoriteSchool = useFavorites((state) => state.toggleFavoriteSchool);
+  const upsertFavoriteSchool = useFavorites((state) => state.upsertFavoriteSchool);
   const { favoriteSchools } = useHydrateFavoriteSchools();
 
   const feedListRef = useRef<FlatList<Spot>>(null);
   const feedScrollOffsetRef = useRef(0);
   const feedNearEndRef = useRef(false);
   const [isFeedScrolled, setIsFeedScrolled] = useState(false);
-  const [isLoadingPopular, setIsLoadingPopular] = useState(true);
+  const [isLoadingPopular, setIsLoadingPopular] = useState(
+    () => useSchools.getState().popularSchools.length === 0
+  );
   const [popularError, setPopularError] = useState('');
   const [popularRetryNonce, setPopularRetryNonce] = useState(0);
   const [isLoadingMorePopular, setIsLoadingMorePopular] = useState(false);
@@ -123,6 +137,7 @@ export default function HomeScreen() {
   const popularHasMoreRef = useRef(true);
   const isLoadingPopularRef = useRef(true);
   const popularSchoolsRef = useRef<School[]>([]);
+  const lastFavoriteRefreshAtRef = useRef(0);
 
   popularHasMoreRef.current = popularHasMore;
   isLoadingPopularRef.current = isLoadingPopular || isLoadingMorePopular;
@@ -158,11 +173,19 @@ export default function HomeScreen() {
       recentSpots.flatMap((spot) => spot.imageUris.slice(0, 1)),
       'card'
     );
+    prefetchAvatarImages(recentSpots.map((spot) => spot.creatorAvatarUrl));
   }, [recentSpots]);
 
   useFocusEffect(
     useCallback(() => {
       if (!hasHydratedFavorites || favoriteSchoolIds.length === 0) {
+        return;
+      }
+
+      if (
+        favoriteRefreshNonce === 0 &&
+        isFreshTimestamp(lastFavoriteRefreshAtRef.current, FAVORITE_SCHOOLS_FRESH_MS)
+      ) {
         return;
       }
 
@@ -184,6 +207,7 @@ export default function HomeScreen() {
           if (cancelled) {
             return;
           }
+          lastFavoriteRefreshAtRef.current = Date.now();
           data.schools.forEach((school) => {
             upsertSchool(school);
             upsertFavoriteSchool(school);
@@ -223,7 +247,7 @@ export default function HomeScreen() {
     popularAbortRef.current = controller;
     popularLockRef.current = false;
     setPopularHasMore(true);
-    setIsLoadingPopular(true);
+    setIsLoadingPopular(useSchools.getState().popularSchools.length === 0);
     setIsLoadingMorePopular(false);
 
     const loadPopularSchools = async () => {
@@ -341,11 +365,11 @@ export default function HomeScreen() {
     openSchoolOnMap(router, school);
   }, [router, upsertSchool]);
 
-  const handleRecentSpotPress = (spot: Spot) => {
+  const handleRecentSpotPress = useCallback((spot: Spot) => {
     openSpotOnMap(router, spot);
-  };
+  }, [router]);
 
-  const handleLikeSpot = async (spot: Spot) => {
+  const handleLikeSpot = useCallback(async (spot: Spot) => {
     const accessToken = session?.access_token;
     if (!accessToken) {
       setShowLoginRequired(true);
@@ -364,9 +388,9 @@ export default function HomeScreen() {
         toMutationError(error, 'Please try again.')
       );
     }
-  };
+  }, [session?.access_token, toggleSpotLike]);
 
-  const handleOpenComments = (spot: Spot) => {
+  const handleOpenComments = useCallback((spot: Spot) => {
     if (fullscreenSpotId !== null) {
       setCommentsCoveringViewer(true);
     }
@@ -376,16 +400,16 @@ export default function HomeScreen() {
         params: { spotId: spot.id, spotName: spot.name },
       });
     });
-  };
+  }, [fullscreenSpotId, router]);
 
-  const handleOpenFullscreen = (spot: Spot, photoIndex = 0) => {
+  const handleOpenFullscreen = useCallback((spot: Spot, photoIndex = 0) => {
     captureAnalyticsEvent('spot_opened', {
       spot_id: spot.id,
       ...(spot.schoolId ? { school_id: spot.schoolId } : {}),
     });
     setFullscreenPhotoIndex(photoIndex);
     setFullscreenSpotId(spot.id);
-  };
+  }, []);
 
   const handleViewMapFromFullscreen = (spot: Spot) => {
     setFullscreenSpotId(null);
@@ -704,11 +728,7 @@ export default function HomeScreen() {
           className="min-h-0 flex-1"
           data={recentSpots}
           keyExtractor={(spot) => spot.id}
-          extraData={{
-            commentCounts,
-            isLoadingMoreRecent,
-            recentError,
-          }}
+          extraData={commentCounts}
           renderItem={({ item }) => (
             <HomeSpotPost
               spot={{
@@ -738,7 +758,7 @@ export default function HomeScreen() {
               <View className="h-8" />
             )
           }
-          ItemSeparatorComponent={() => <View className="h-4" />}
+          ItemSeparatorComponent={HomeFeedSeparator}
           contentContainerStyle={{ paddingBottom: 32, paddingTop: 20 }}
           showsVerticalScrollIndicator={false}
           refreshControl={feedRefreshControl}
@@ -763,8 +783,8 @@ export default function HomeScreen() {
           viewabilityConfig={viewabilityConfig}
           initialNumToRender={3}
           maxToRenderPerBatch={3}
-          windowSize={9}
-          removeClippedSubviews={false}
+          windowSize={5}
+          removeClippedSubviews
         />
       </View>
 

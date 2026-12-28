@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getExpoLocation } from '../lib/expoLocation';
+import { readUserCoordinates } from '../lib/readUserCoordinates';
 import {
   useLocationStore,
   type UserLocationCoords,
@@ -17,6 +18,15 @@ type UseUserLocationResult = {
 type UseUserLocationOptions = {
   requestIfNeeded?: boolean;
 };
+
+async function seedCurrentLocation(): Promise<void> {
+  const coords = await readUserCoordinates();
+  if (!coords) {
+    return;
+  }
+
+  useLocationStore.getState().setLocation(coords);
+}
 
 export function useUserLocation(
   enabled: boolean,
@@ -51,6 +61,7 @@ export function useUserLocation(
       return false;
     }
 
+    await seedCurrentLocation();
     setWatchKey((key) => key + 1);
     return true;
   }, [setStatus]);
@@ -106,6 +117,12 @@ export function useUserLocation(
       if (!useLocationStore.getState().coords) {
         setStatus('requesting');
       }
+
+      await seedCurrentLocation();
+      if (cancelled) {
+        return;
+      }
+
       try {
         subscription = await Location.watchPositionAsync(
           {
@@ -125,7 +142,7 @@ export function useUserLocation(
           }
         );
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !useLocationStore.getState().coords) {
           setStatus('unavailable');
         }
       }

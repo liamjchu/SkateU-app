@@ -26,10 +26,22 @@ export const useLocationStore = create<LocationStore>((set) => ({
   status: 'idle',
   updatedAt: null,
   setLocation: (coords) =>
-    set({
-      coords,
-      status: 'ready',
-      updatedAt: Date.now(),
+    set((state) => {
+      const previous = state.coords;
+      if (
+        previous &&
+        previous.latitude === coords.latitude &&
+        previous.longitude === coords.longitude &&
+        previous.accuracy === coords.accuracy
+      ) {
+        return state.status === 'ready' ? state : { status: 'ready' };
+      }
+
+      return {
+        coords,
+        status: 'ready',
+        updatedAt: Date.now(),
+      };
     }),
   setStatus: (status) => set({ status }),
 }));

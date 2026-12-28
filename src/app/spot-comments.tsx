@@ -343,6 +343,10 @@ export default function SpotCommentsScreen() {
           onScrollBeginDrag={Keyboard.dismiss}
           showsVerticalScrollIndicator={false}
           onEndReachedThreshold={0.4}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          windowSize={8}
+          removeClippedSubviews
           onEndReached={() => {
             void fetchMore(spotId, session?.access_token);
           }}

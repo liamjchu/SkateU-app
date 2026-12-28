@@ -30,6 +30,10 @@ import {
 import { openSpotOnMap } from '../../lib/mapNavigation';
 import { STALE_SPOTS_MESSAGE } from '../../lib/readCache';
 import { HOME_SPOTS_PAGE_SIZE, shouldPrefetchMoreItems } from '../../lib/homeFeed';
+import {
+  prefetchAvatarImages,
+  prefetchRemoteImages,
+} from '../../lib/prefetchRemoteImages';
 import { toMutationError } from '../../lib/userFacingError';
 import { guardedNavigate, useGuardedRouter } from '../../lib/navigationGuard';
 import { useAuthStore } from '../../store/authStore';
@@ -212,7 +216,7 @@ export default function FeedScreen() {
     retry();
   };
 
-  const handleLikeSpot = async (spot: Spot) => {
+  const handleLikeSpot = useCallback(async (spot: Spot) => {
     const accessToken = session?.access_token;
     if (!accessToken) {
       setShowLoginRequired(true);
@@ -227,9 +231,9 @@ export default function FeedScreen() {
         toMutationError(caught, 'Please try again.')
       );
     }
-  };
+  }, [session?.access_token, toggleSpotLike]);
 
-  const handleOpenComments = (spot: Spot) => {
+  const handleOpenComments = useCallback((spot: Spot) => {
     if (fullscreenSpotId !== null) {
       setCommentsCoveringViewer(true);
     }
@@ -239,20 +243,20 @@ export default function FeedScreen() {
         params: { spotId: spot.id, spotName: spot.name },
       });
     });
-  };
+  }, [fullscreenSpotId, router]);
 
-  const handleOpenFullscreen = (spot: Spot, photoIndex = 0) => {
+  const handleOpenFullscreen = useCallback((spot: Spot, photoIndex = 0) => {
     captureAnalyticsEvent('spot_opened', {
       spot_id: spot.id,
       ...(spot.schoolId ? { school_id: spot.schoolId } : {}),
     });
     setFullscreenPhotoIndex(photoIndex);
     setFullscreenSpotId(spot.id);
-  };
+  }, []);
 
-  const handleViewMap = (spot: Spot) => {
+  const handleViewMap = useCallback((spot: Spot) => {
     openSpotOnMap(router, spot);
-  };
+  }, [router]);
 
   const handleViewMapFromFullscreen = (spot: Spot) => {
     setFullscreenSpotId(null);
@@ -267,6 +271,14 @@ export default function FeedScreen() {
       })),
     [commentCounts, sessionSpots]
   );
+
+  useEffect(() => {
+    prefetchRemoteImages(
+      sessionSpots.flatMap((spot) => spot.imageUris.slice(0, 1)),
+      'card'
+    );
+    prefetchAvatarImages(sessionSpots.map((spot) => spot.creatorAvatarUrl));
+  }, [sessionSpots]);
 
   const emptyState =
     isLoading && recentSpots.length === 0 ? (
@@ -324,8 +336,8 @@ export default function FeedScreen() {
         <FlatList
           className="min-h-0 flex-1"
           data={sessionSpots}
-          keyExtractor={(spot, index) => `${spot.id}:${index}`}
-          extraData={{ commentCounts, pageHeight, length: sessionSpots.length }}
+          keyExtractor={(spot) => spot.id}
+          extraData={commentCounts}
           renderItem={({ item }) => (
             <HomeSpotPost
               layout="immersive"

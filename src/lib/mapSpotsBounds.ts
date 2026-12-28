@@ -14,10 +14,37 @@ export const MAP_VIEWPORT_SPOTS_LIMIT = 400;
 export const MAX_SEARCH_LAT_SPAN = 4;
 export const MAX_SEARCH_LNG_SPAN = 6;
 
+/**
+ * Anything bigger than a large region is treated as a broken globe report,
+ * not as a camera the user is actually looking at.
+ */
+export const GLOBE_LAT_SPAN = 20;
+export const GLOBE_LNG_SPAN = 30;
+
 /** How far the camera must move (as a fraction of the loaded span) before offering Search this area. */
 export const SEARCH_AREA_MOVE_FRACTION = 0.28;
 
 export type MapViewportBounds = NearbyBoundingBox;
+
+export function mapViewportBoundsNearlyEqual(
+  left: MapViewportBounds | null,
+  right: MapViewportBounds | null,
+  epsilon = 0.00001
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right) {
+    return false;
+  }
+
+  return (
+    Math.abs(left.minLat - right.minLat) <= epsilon &&
+    Math.abs(left.maxLat - right.maxLat) <= epsilon &&
+    Math.abs(left.minLng - right.minLng) <= epsilon &&
+    Math.abs(left.maxLng - right.maxLng) <= epsilon
+  );
+}
 
 function parseCoord(
   raw: string | null,
@@ -73,10 +100,72 @@ export function isSearchableViewport(box: MapViewportBounds): boolean {
   );
 }
 
+/** True when getBounds() looks like the whole world, not a real camera. */
+export function isGlobeViewport(box: MapViewportBounds): boolean {
+  const latSpan = box.maxLat - box.minLat;
+  const lngSpan = box.maxLng - box.minLng;
+  return latSpan > GLOBE_LAT_SPAN || lngSpan > GLOBE_LNG_SPAN;
+}
+
+function clampSpanAroundCenter(
+  min: number,
+  max: number,
+  maxSpan: number,
+  worldMin: number,
+  worldMax: number
+): { min: number; max: number } {
+  const span = Math.min(Math.max(max - min, 0), maxSpan);
+  const center = (min + max) / 2;
+  let nextMin = center - span / 2;
+  let nextMax = center + span / 2;
+  if (nextMin < worldMin) {
+    nextMax += worldMin - nextMin;
+    nextMin = worldMin;
+  }
+  if (nextMax > worldMax) {
+    nextMin -= nextMax - worldMax;
+    nextMax = worldMax;
+  }
+  return {
+    min: Math.max(nextMin, worldMin),
+    max: Math.min(nextMax, worldMax),
+  };
+}
+
 /**
- * Keep a reported camera box when it is a real view. Otherwise build a city
- * box around the center so a globe-sized Android getBounds() cannot load
- * every pin.
+ * Shrink a camera box to the max searchable span, keeping the same center.
+ * Used when the user is zoomed out past one search, and when padding would
+ * otherwise push a valid camera over the API cap.
+ */
+export function clampViewportToMaxSearch(
+  box: MapViewportBounds
+): MapViewportBounds {
+  const lat = clampSpanAroundCenter(
+    box.minLat,
+    box.maxLat,
+    MAX_SEARCH_LAT_SPAN,
+    -MAX_LATITUDE,
+    MAX_LATITUDE
+  );
+  const lng = clampSpanAroundCenter(
+    box.minLng,
+    box.maxLng,
+    MAX_SEARCH_LNG_SPAN,
+    -MAX_LONGITUDE,
+    MAX_LONGITUDE
+  );
+  return {
+    minLat: lat.min,
+    maxLat: lat.max,
+    minLng: lng.min,
+    maxLng: lng.max,
+  };
+}
+
+/**
+ * Keep a reported camera box when it is a real view. A zoomed-out regional
+ * box is clamped to the search max. A globe-sized Android getBounds() falls
+ * back to a city box so we never load every pin.
  */
 export function viewportForCamera(
   reported: MapViewportBounds | null,
@@ -86,7 +175,31 @@ export function viewportForCamera(
   if (reported && isSearchableViewport(reported)) {
     return reported;
   }
+  if (
+    reported &&
+    reported.minLat <= reported.maxLat &&
+    reported.minLng <= reported.maxLng &&
+    !isGlobeViewport(reported)
+  ) {
+    return clampViewportToMaxSearch(reported);
+  }
   return approximateViewportBoundsFromCenter(latitude, longitude, 0.035);
+}
+
+/**
+ * Camera box to query: pad for edge pins, then clamp so a padded metro view
+ * is still a legal search instead of an empty API rejection.
+ */
+export function queryBoundsForSearch(
+  camera: MapViewportBounds
+): MapViewportBounds {
+  const searchableCamera = isSearchableViewport(camera)
+    ? camera
+    : clampViewportToMaxSearch(camera);
+  const padded = padMapViewportBounds(searchableCamera);
+  return isSearchableViewport(padded)
+    ? padded
+    : clampViewportToMaxSearch(padded);
 }
 
 /** PostgREST `and=(...)` filter for a latitude/longitude box. */

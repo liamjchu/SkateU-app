@@ -50,9 +50,10 @@ export default function CachedRemoteImage({
         cachePolicy="memory-disk"
         priority={priority}
         accessible={accessible}
+        allowDownscaling
         placeholder={{ blurhash: PLACEHOLDER_BLURHASH }}
         placeholderContentFit="cover"
-        transition={120}
+        transition={0}
         onError={() => {
           if (activeUri !== uri) {
             setActiveUri(uri);

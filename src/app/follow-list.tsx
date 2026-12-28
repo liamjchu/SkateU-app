@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Text, View } from 'react-native';
 import FeedbackPressable from '../components/FeedbackPressable';
 import ProfileFollowRow from '../components/profile-follow-row';
 import ScreenHeader from '../components/screen-header';
@@ -208,67 +208,76 @@ export default function FollowListScreen() {
           </FeedbackPressable>
         </View>
       </View>
-      <ScrollView
+      <FlatList
         className="flex-1"
         contentContainerClassName="self-center w-full max-w-[640px] px-6 pb-8 pt-4"
-      >
-        {isLoading ? (
-          <View
-            className="items-center py-16"
-            accessibilityLabel={
-              tab === 'followers' ? 'Loading followers' : 'Loading following'
-            }
-          >
-            <ActivityIndicator color={colors.accent} />
-          </View>
-        ) : error && users.length === 0 ? (
-          <View className="rounded-2xl border border-errorBorder bg-errorSurface px-4 py-4">
-            <Text
-              accessibilityRole="alert"
-              className="font-outfit-medium text-base text-errorText"
+        data={isLoading || (error && users.length === 0) || users.length === 0 ? [] : users}
+        keyExtractor={(user) => user.id}
+        extraData={busyId}
+        initialNumToRender={12}
+        windowSize={7}
+        removeClippedSubviews
+        ListEmptyComponent={
+          isLoading ? (
+            <View
+              className="items-center py-16"
+              accessibilityLabel={
+                tab === 'followers' ? 'Loading followers' : 'Loading following'
+              }
             >
-              {error}
-            </Text>
-            <FeedbackPressable
-              onPress={() => {
-                void loadTab(tab);
-              }}
-              className="mt-3 self-start rounded-xl bg-accent px-3 py-2"
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading list"
-            >
-              <Text className="font-outfit-bold text-sm text-brand">Retry</Text>
-            </FeedbackPressable>
-          </View>
-        ) : users.length === 0 ? (
-          <View className="items-center rounded-2xl bg-field px-6 py-10">
-            <Text className="font-outfit-bold text-lg text-ink">
-              {tab === 'followers' ? 'No followers yet' : 'Not following anyone yet'}
-            </Text>
-            <Text className="mt-2 text-center font-outfit-medium text-base leading-5 text-muted">
-              {tab === 'followers'
-                ? 'When skaters follow this profile, they show up here.'
-                : 'When this skater follows people, they show up here.'}
-            </Text>
-          </View>
-        ) : (
-          <View className="overflow-hidden rounded-2xl bg-field">
-            {users.map((user, index) => (
-              <ProfileFollowRow
-                key={user.id}
-                user={user}
-                currentUserId={currentUserId}
-                showFollowButton={Boolean(accessToken) && user.id !== currentUserId}
-                followBusy={busyId === user.id}
-                showDivider={index > 0}
-                onFollowPress={(nextUser) => {
-                  void handleFollowPress(nextUser);
+              <ActivityIndicator color={colors.accent} />
+            </View>
+          ) : error && users.length === 0 ? (
+            <View className="rounded-2xl border border-errorBorder bg-errorSurface px-4 py-4">
+              <Text
+                accessibilityRole="alert"
+                className="font-outfit-medium text-base text-errorText"
+              >
+                {error}
+              </Text>
+              <FeedbackPressable
+                onPress={() => {
+                  void loadTab(tab);
                 }}
-              />
-            ))}
+                className="mt-3 self-start rounded-xl bg-accent px-3 py-2"
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading list"
+              >
+                <Text className="font-outfit-bold text-sm text-brand">Retry</Text>
+              </FeedbackPressable>
+            </View>
+          ) : (
+            <View className="items-center rounded-2xl bg-field px-6 py-10">
+              <Text className="font-outfit-bold text-lg text-ink">
+                {tab === 'followers' ? 'No followers yet' : 'Not following anyone yet'}
+              </Text>
+              <Text className="mt-2 text-center font-outfit-medium text-base leading-5 text-muted">
+                {tab === 'followers'
+                  ? 'When skaters follow this profile, they show up here.'
+                  : 'When this skater follows people, they show up here.'}
+              </Text>
+            </View>
+          )
+        }
+        renderItem={({ item: user, index }) => (
+          <View
+            className={`overflow-hidden bg-field ${
+              index === 0 ? 'rounded-t-2xl' : ''
+            } ${index === users.length - 1 ? 'rounded-b-2xl' : ''}`}
+          >
+            <ProfileFollowRow
+              user={user}
+              currentUserId={currentUserId}
+              showFollowButton={Boolean(accessToken) && user.id !== currentUserId}
+              followBusy={busyId === user.id}
+              showDivider={index > 0}
+              onFollowPress={(nextUser) => {
+                void handleFollowPress(nextUser);
+              }}
+            />
           </View>
         )}
-      </ScrollView>
+      />
     </View>
   );
 }

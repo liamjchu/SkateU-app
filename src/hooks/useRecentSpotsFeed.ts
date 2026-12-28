@@ -4,7 +4,7 @@ import { useRecentFeedStore } from '../store/recentFeedStore';
 import { useSpotsStore } from '../store/spotsStore';
 
 export function useRecentSpotsFeed() {
-  const accessToken = useAuthStore((state) => state.session?.access_token);
+  const userId = useAuthStore((state) => state.user?.id ?? null);
   const recentSpots = useSpotsStore((state) => state.recentSpots);
   const isLoading = useRecentFeedStore((state) => state.isLoading);
   const isLoadingMore = useRecentFeedStore((state) => state.isLoadingMore);
@@ -16,8 +16,9 @@ export function useRecentSpotsFeed() {
   const retry = useRecentFeedStore((state) => state.retry);
 
   useEffect(() => {
-    void fetchLatest(accessToken);
-  }, [accessToken, fetchLatest, retryNonce]);
+    const accessToken = useAuthStore.getState().session?.access_token;
+    void fetchLatest(accessToken, { force: retryNonce > 0 });
+  }, [userId, fetchLatest, retryNonce]);
 
   return {
     recentSpots,
@@ -26,11 +27,13 @@ export function useRecentSpotsFeed() {
     error,
     hasMore,
     loadMore: () => {
+      const accessToken = useAuthStore.getState().session?.access_token;
       void loadMore(accessToken);
     },
     retry,
     refresh: () => {
-      void fetchLatest(accessToken);
+      const accessToken = useAuthStore.getState().session?.access_token;
+      void fetchLatest(accessToken, { force: true });
     },
   };
 }

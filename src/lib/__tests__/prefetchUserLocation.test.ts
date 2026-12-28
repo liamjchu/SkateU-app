@@ -56,14 +56,14 @@ describe('prefetchUserLocation', () => {
     });
   });
 
-  it('marks denied when permission is not granted', async () => {
+  it('leaves status idle when permission is not granted yet', async () => {
     hasServicesEnabledAsync.mockResolvedValue(true);
     getForegroundPermissionsAsync.mockResolvedValue({ granted: false });
 
     await prefetchUserLocation();
 
     expect(getLastKnownPositionAsync).not.toHaveBeenCalled();
-    expect(useLocationStore.getState().status).toBe('denied');
+    expect(useLocationStore.getState().status).toBe('idle');
     expect(useLocationStore.getState().coords).toBeNull();
   });
 });

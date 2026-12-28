@@ -48,6 +48,7 @@ import {
     buildSelectSpotJavascript,
     getCampusMapPinScript,
 } from '../../lib/campusMapPins';
+import { getCampusMapSpotLayersScript } from '../../lib/campusMapSpotLayers';
 import { goToMyLocation } from '../../lib/goToMyLocation';
 import {
     CAMPUS_USER_LOCATION_ZOOM,
@@ -63,17 +64,23 @@ import {
     densestSchool,
     fetchNearestSchoolClient,
     isUnsetMapCenter,
+    MAP_GPS_WAIT_MS,
     mapExploreChromeContentHeight,
     nearestSchoolWithin,
     parseMapRouteFocus,
+    resolveMapOpenFocus,
 } from '../../lib/mapFocus';
 import {
-    isSearchableViewport,
-    padMapViewportBounds,
+    mapViewportBoundsNearlyEqual,
+    queryBoundsForSearch,
     shouldOfferSearchThisArea,
     viewportForCamera,
     type MapViewportBounds,
 } from '../../lib/mapSpotsBounds';
+import {
+    isFreshTimestamp,
+    MAP_SPOTS_FRESH_MS,
+} from '../../lib/freshness';
 import {
     getCreateMapLibreMapScript,
     getMapLibreBaseCss,
@@ -107,12 +114,16 @@ import { useBlocksStore } from '../../store/blocksStore';
 import { useCommentsStore } from '../../store/commentsStore';
 import { useDraftSpotsStore } from '../../store/draftSpotsStore';
 import { useFavorites } from '../../store/favoritesStore';
+import { useLocationStore } from '../../store/locationStore';
+import { useMapBearingStore } from '../../store/mapBearingStore';
 import { useMapFocusStore } from '../../store/mapFocusStore';
 import { useMapViewStore } from '../../store/mapViewStore';
 import { useSchools } from '../../store/schoolsStore';
 import { useSpotsStore } from '../../store/spotsStore';
 import type { School } from '../../types/school';
 import type { Spot } from '../../types/spot';
+
+const EMPTY_COMMENT_COUNTS: Record<string, number> = {};
 
 function parseViewportBoundsMessage(data: {
   minLat?: number;
@@ -156,7 +167,7 @@ const MAP_ATTRIBUTION_SHORT = {
 } as const;
 
 /** Bump when marker payload shape changes so iOS WebViews remount (Fast Refresh keeps stale DOM). */
-const MAP_MARKER_SCHEMA = 'no-draft-pins';
+const MAP_MARKER_SCHEMA = 'gpu-spot-layers';
 
 /**
  * Clears the Search this area pill (top gap 8 + ~40 pill + 8 under) so status
@@ -189,7 +200,6 @@ export default function MapScreen() {
   const fetchMySpotRemovalRequest = useSpotsStore(
     (s) => s.fetchMySpotRemovalRequest
   );
-  const commentCounts = useCommentsStore((s) => s.commentCounts);
   const blockUser = useBlocksStore((s) => s.blockUser);
   const fetchMySpots = useSpotsStore((s) => s.fetchMySpots);
   const loading = useSpotsStore((s) => s.loading);
@@ -198,8 +208,12 @@ export default function MapScreen() {
   const spotsFromCache = useSpotsStore((s) => s.spotsFromCache);
   const fetchSpots = useSpotsStore((s) => s.fetchSpots);
   const restoreCachedMapSpots = useSpotsStore((s) => s.restoreCachedMapSpots);
-  const { schools, popularSchools, hasHydrated: schoolsHydrated, upsertSchool } = useSchools();
-  const { favoriteSchoolIds, toggleFavoriteSchool } = useFavorites();
+  const schools = useSchools((state) => state.schools);
+  const popularSchools = useSchools((state) => state.popularSchools);
+  const schoolsHydrated = useSchools((state) => state.hasHydrated);
+  const upsertSchool = useSchools((state) => state.upsertSchool);
+  const favoriteSchoolIds = useFavorites((state) => state.favoriteSchoolIds);
+  const toggleFavoriteSchool = useFavorites((state) => state.toggleFavoriteSchool);
   const sharedMapLayer = useMapViewStore((state) => state.mapLayer);
   const setSharedMapLayer = useMapViewStore((state) => state.setMapLayer);
   const webViewReadyRef = useRef(false);
@@ -209,7 +223,7 @@ export default function MapScreen() {
   const [mapStatus, setMapStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [mapError, setMapError] = useState('');
   const [tilesDegraded, setTilesDegraded] = useState(false);
-  const [mapBearing, setMapBearing] = useState(0);
+  const setMapBearing = useMapBearingStore((state) => state.setBearing);
   const isFocused = useIsFocused();
   const {
     coords: userLocation,
@@ -218,6 +232,9 @@ export default function MapScreen() {
   } = useUserLocation(isFocused, { requestIfNeeded: true });
   const [selectedSpotId, setSelectedSpotId] = useState<string | undefined>(
     undefined
+  );
+  const commentCounts = useCommentsStore((s) =>
+    selectedSpotId ? s.commentCounts : EMPTY_COMMENT_COUNTS
   );
   // Recenter only when arriving from another screen with a spot selected.
   // Pin taps and sheet/fullscreen paging leave the camera alone — Leaflet
@@ -302,16 +319,25 @@ export default function MapScreen() {
   const validLng = Number.isFinite(focusLongitude)
     ? focusLongitude
     : DEFAULT_MAP_CENTER.longitude;
-  const initialCenterRef = useRef({
-    latitude: useMapFocusStore.getState().latitude,
-    longitude: useMapFocusStore.getState().longitude,
-  });
+  const initialCenterRef = useRef(
+    (() => {
+      const focus = useMapFocusStore.getState();
+      const gps = useLocationStore.getState().coords;
+      if (!focus.hasUserChosenFocus && gps) {
+        return { latitude: gps.latitude, longitude: gps.longitude };
+      }
+      return { latitude: focus.latitude, longitude: focus.longitude };
+    })()
+  );
   const appliedRouteKeyRef = useRef('');
   const lastFlownGenerationRef = useRef(0);
   const lastMapCenterRef = useRef({
     latitude: initialCenterRef.current.latitude,
     longitude: initialCenterRef.current.longitude,
   });
+  const appliedInitialFocusRef = useRef(false);
+  const appliedFallbackFocusRef = useRef(false);
+  const [gpsWaitExpired, setGpsWaitExpired] = useState(false);
   const openingAddSpotRef = useRef(false);
   const isFavoriteSchool = currentSchool
     ? favoriteSchoolIds.includes(currentSchool.id)
@@ -339,23 +365,47 @@ export default function MapScreen() {
   }, [applyRouteParams, schools, searchParams]);
 
   useEffect(() => {
-    if (hasUserChosenFocus) {
-      return;
-    }
-
-    if (userLocation) {
-      setCoordinateFocus(userLocation.latitude, userLocation.longitude);
+    if (userLocation || hasUserChosenFocus) {
+      setGpsWaitExpired(false);
       return;
     }
 
     if (
-      userLocationStatus === 'idle' ||
-      userLocationStatus === 'requesting'
+      userLocationStatus !== 'idle' &&
+      userLocationStatus !== 'requesting'
     ) {
       return;
     }
 
-    if (!schoolsHydrated) {
+    const timeout = setTimeout(() => {
+      setGpsWaitExpired(true);
+    }, MAP_GPS_WAIT_MS);
+
+    return () => clearTimeout(timeout);
+  }, [hasUserChosenFocus, userLocation, userLocationStatus]);
+
+  useEffect(() => {
+    const decision = resolveMapOpenFocus({
+      hasUserChosenFocus,
+      appliedInitialFocus: appliedInitialFocusRef.current,
+      appliedFallbackFocus: appliedFallbackFocusRef.current,
+      userLatitude: userLocation?.latitude ?? null,
+      userLongitude: userLocation?.longitude ?? null,
+      locationStatus: userLocationStatus,
+      schoolsHydrated,
+      gpsWaitExpired,
+    });
+
+    if (decision.action === 'keep' || decision.action === 'wait') {
+      return;
+    }
+
+    if (decision.action === 'gps') {
+      appliedInitialFocusRef.current = true;
+      appliedFallbackFocusRef.current = false;
+      setCoordinateFocus(decision.latitude, decision.longitude, {
+        chosen: false,
+      });
       return;
     }
 
@@ -364,16 +414,22 @@ export default function MapScreen() {
     const fallbackSchool = densestSchool(
       popularSchools.length > 0 ? popularSchools : schools
     );
+    appliedInitialFocusRef.current = true;
+    appliedFallbackFocusRef.current = true;
     if (fallbackSchool) {
-      setCoordinateFocus(fallbackSchool.lat, fallbackSchool.lng);
+      setCoordinateFocus(fallbackSchool.lat, fallbackSchool.lng, {
+        chosen: false,
+      });
       return;
     }
 
     setCoordinateFocus(
       DEFAULT_MAP_CENTER.latitude,
-      DEFAULT_MAP_CENTER.longitude
+      DEFAULT_MAP_CENTER.longitude,
+      { chosen: false }
     );
   }, [
+    gpsWaitExpired,
     hasUserChosenFocus,
     popularSchools,
     schools,
@@ -482,6 +538,14 @@ export default function MapScreen() {
     (liveSheetSpots.length > 1 ? 28 : 0);
 
   const htmlMapLayerRef = useRef<'default' | 'satellite'>(initialMapLayer);
+  const spotAccessibilityActions = useMemo(
+    () =>
+      spots.map((spot) => ({
+        name: `select-${spot.id}`,
+        label: `Select ${spot.name}`,
+      })),
+    [spots]
+  );
 
   const html = useMemo(() => {
     const htmlMapLayer = htmlMapLayerRef.current;
@@ -524,17 +588,6 @@ export default function MapScreen() {
       ${getMapLibreLoaderScript()}
       window.loadMapLibre(function () {
       try {
-        const streetPinSvg = '${pinDataUriForKind('street')}';
-        const skateparkPinSvg = '${pinDataUriForKind('skatepark')}';
-        function pinHtmlForKind(kind) {
-          // Draft pins were removed; never render a separate draft style.
-          if (kind === 'draft') {
-            return '';
-          }
-          const pinSvg = kind === 'skatepark' ? skateparkPinSvg : streetPinSvg;
-          return '<img class="skateu-pin-shadow" alt="" width="41" height="41" draggable="false" src="https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png" /><span class="skateu-pin-scale"><img class="skateu-pin-img" alt="" width="50" height="50" draggable="false" src="' + pinSvg + '" /></span>';
-        }
-
         ${getCreateMapLibreMapScript({
           latitude: initialCenterRef.current.latitude,
           longitude: initialCenterRef.current.longitude,
@@ -597,21 +650,50 @@ export default function MapScreen() {
               longitude: center.lng,
               layer: window.currentLayer === 'satellite' ? 'satellite' : 'default',
             };
-            const canvas = window.map.getCanvas ? window.map.getCanvas() : null;
-            const width = canvas && canvas.clientWidth ? canvas.clientWidth : 0;
-            const height = canvas && canvas.clientHeight ? canvas.clientHeight : 0;
-            const zoom = window.map.getZoom();
-            if (width >= 40 && height >= 40 && typeof zoom === 'number' && isFinite(zoom)) {
-              let cosLat = Math.cos(center.lat * Math.PI / 180);
-              if (cosLat < 0.2) cosLat = 0.2;
-              const metersPerPixel = 156543.03392 * cosLat / Math.pow(2, zoom);
-              const halfLat = (height * 0.5 * metersPerPixel) / 111320;
-              const halfLng = (width * 0.5 * metersPerPixel) / (111320 * cosLat);
-              if (halfLat > 0 && halfLat <= 4 && halfLng > 0 && halfLng <= 6) {
-                payload.minLat = center.lat - halfLat;
-                payload.maxLat = center.lat + halfLat;
-                payload.minLng = center.lng - halfLng;
-                payload.maxLng = center.lng + halfLng;
+            let reportedBounds = false;
+            if (typeof window.map.getBounds === 'function') {
+              try {
+                const mapBounds = window.map.getBounds();
+                const south = mapBounds.getSouth();
+                const north = mapBounds.getNorth();
+                const west = mapBounds.getWest();
+                const east = mapBounds.getEast();
+                if (
+                  isFinite(south) &&
+                  isFinite(north) &&
+                  isFinite(west) &&
+                  isFinite(east) &&
+                  south <= north &&
+                  west <= east
+                ) {
+                  payload.minLat = south;
+                  payload.maxLat = north;
+                  payload.minLng = west;
+                  payload.maxLng = east;
+                  reportedBounds = true;
+                }
+              } catch (_boundsError) {
+                reportedBounds = false;
+              }
+            }
+            if (!reportedBounds) {
+              const canvas = window.map.getCanvas ? window.map.getCanvas() : null;
+              const width = canvas && canvas.clientWidth ? canvas.clientWidth : 0;
+              const height = canvas && canvas.clientHeight ? canvas.clientHeight : 0;
+              const zoom = window.map.getZoom();
+              if (width >= 40 && height >= 40 && typeof zoom === 'number' && isFinite(zoom)) {
+                let cosLat = Math.cos(center.lat * Math.PI / 180);
+                if (cosLat < 0.2) cosLat = 0.2;
+                // MapLibre uses 512px tiles, so world size is 512 * 2^zoom.
+                const metersPerPixel = 78271.51696 * cosLat / Math.pow(2, zoom);
+                const halfLat = (height * 0.5 * metersPerPixel) / 111320;
+                const halfLng = (width * 0.5 * metersPerPixel) / (111320 * cosLat);
+                if (halfLat > 0 && halfLng > 0) {
+                  payload.minLat = center.lat - halfLat;
+                  payload.maxLat = center.lat + halfLat;
+                  payload.minLng = center.lng - halfLng;
+                  payload.maxLng = center.lng + halfLng;
+                }
               }
             }
             window.ReactNativeWebView.postMessage(JSON.stringify(payload));
@@ -622,61 +704,10 @@ export default function MapScreen() {
 
         window.markers = {};
         ${getCampusMapPinScript()}
-
-        window.renderSpots = function (spotsData) {
-          if (window.resetPinAnimations) {
-            window.resetPinAnimations();
-          }
-          Object.values(window.markers).forEach(marker => marker.remove());
-          window.markers = {};
-
-          spotsData.forEach(spot => {
-            if (!spot || spot.kind === 'draft' || (spot.id && String(spot.id).indexOf('draft:') === 0)) {
-              return;
-            }
-            const pinHtml = pinHtmlForKind(spot.kind);
-            if (!pinHtml) {
-              return;
-            }
-            const el = document.createElement('div');
-            el.className = 'skateu-pin';
-            el.innerHTML = pinHtml;
-
-            const marker = new maplibregl.Marker({
-              element: el,
-              anchor: 'bottom',
-            })
-              .setLngLat([spot.longitude, spot.latitude])
-              .addTo(window.map);
-
-            el.addEventListener('click', function (event) {
-              event.stopPropagation();
-              if (event.stopImmediatePropagation) {
-                event.stopImmediatePropagation();
-              }
-              if (window._skateuPinLock) {
-                return;
-              }
-              window._skateuPinLock = true;
-              setTimeout(function () { window._skateuPinLock = false; }, 280);
-              if (window.selectSpot) {
-                window.selectSpot(spot.id, { pop: true });
-              }
-              if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-                window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'MARKER_PRESS', id: spot.id }));
-              }
-            });
-            el.addEventListener('contextmenu', function (event) {
-              event.preventDefault();
-            });
-
-            window.markers[spot.id] = marker;
-          });
-
-          if (window.selectedSpotId && window.selectSpot) {
-            window.selectSpot(window.selectedSpotId, { pop: false });
-          }
-        };
+        ${getCampusMapSpotLayersScript({
+          streetPinDataUri: pinDataUriForKind('street'),
+          skateparkPinDataUri: pinDataUriForKind('skatepark'),
+        })}
 
         window.onMapReady(function () {
           if (window.map && typeof window.map.on === 'function') {
@@ -691,7 +722,7 @@ export default function MapScreen() {
               ${initialCenterRef.current.latitude},
               ${initialCenterRef.current.longitude},
               ${EXPANDED_SHEET_CONTENT_HEIGHT + 16},
-              ${insets.top + exploreChromeHeight}
+              ${exploreChromeHeight}
             );
           }
           if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
@@ -713,14 +744,16 @@ export default function MapScreen() {
   </body>
   </html>
   `;
-  }, [initialSpotId, insets.top, mapAttempt]);
+  }, [exploreChromeHeight, initialSpotId, mapAttempt]);
 
   const webViewSource = useMemo(
     () => ({ html, baseUrl: MAP_WEBVIEW_BASE_URL }),
     [html]
   );
 
-  const sendMarkers = useCallback(() => {
+  const lastMarkerJsonRef = useRef('');
+
+  const sendMarkers = useCallback((force = false) => {
     if (!webViewRef.current) return;
 
     // Drafts must never become map pins (including leftover draft: ids).
@@ -734,6 +767,10 @@ export default function MapScreen() {
         kind: kind === 'skatepark' ? 'skatepark' : 'street',
       }));
     const markerJson = JSON.stringify(spotMarkers);
+    if (!force && markerJson === lastMarkerJsonRef.current) {
+      return;
+    }
+    lastMarkerJsonRef.current = markerJson;
     webViewRef.current.injectJavaScript(`window.renderSpots(${markerJson}); true;`);
   }, [spots]);
 
@@ -766,10 +803,15 @@ export default function MapScreen() {
 
   const loadSpotsForBounds = useCallback(
     async (bounds: MapViewportBounds, options?: { showButtonSpinner?: boolean }) => {
-      if (!isSearchableViewport(bounds)) {
+      const cameraBounds = viewportForCamera(
+        bounds,
+        (bounds.minLat + bounds.maxLat) / 2,
+        (bounds.minLng + bounds.maxLng) / 2
+      );
+      if (!cameraBounds) {
         return;
       }
-      const queryBounds = padMapViewportBounds(bounds);
+      const queryBounds = queryBoundsForSearch(cameraBounds);
       if (options?.showButtonSpinner) {
         setSearchAreaLoading(true);
       }
@@ -778,7 +820,7 @@ export default function MapScreen() {
           cacheSchoolId: schoolId ?? null,
           // Keep the unpadded camera box as mapBounds so Search this area
           // timing stays stable and focus refresh does not pad twice.
-          displayBounds: bounds,
+          displayBounds: cameraBounds,
         });
         setEmptySpotsNoticeDismissed(false);
       } finally {
@@ -858,7 +900,15 @@ export default function MapScreen() {
 
       // Refresh pins for the last searched area only (do not chase every pan).
       const bounds = useSpotsStore.getState().mapBounds;
-      if (bounds) {
+      const fetchedAt = useSpotsStore.getState().spotsFetchedAt;
+      const fromCache = useSpotsStore.getState().spotsFromCache;
+      const hasPins = useSpotsStore.getState().spots.length > 0;
+      if (
+        bounds &&
+        (fromCache ||
+          !hasPins ||
+          !isFreshTimestamp(fetchedAt, MAP_SPOTS_FRESH_MS))
+      ) {
         void loadSpotsForBounds(bounds);
       }
     }, [
@@ -873,14 +923,16 @@ export default function MapScreen() {
   // camera moves far enough from the last searched area.
   // Android does not auto-load: the button stays up until the user taps it,
   // even before the WebView has reported a box.
+  // Hide the pill during the first auto-load so it does not cover Loading spots.
   const showSearchThisArea =
-    Platform.OS === 'android'
+    !(loading && !searchAreaLoading) &&
+    (Platform.OS === 'android'
       ? mapBounds === null ||
         (currentViewportBounds !== null &&
           shouldOfferSearchThisArea(mapBounds, currentViewportBounds))
       : currentViewportBounds !== null &&
         (mapBounds === null ||
-          shouldOfferSearchThisArea(mapBounds, currentViewportBounds));
+          shouldOfferSearchThisArea(mapBounds, currentViewportBounds)));
 
   // Status banners share this top so they clear the Search this area pill.
   const mapStatusBannerTop =
@@ -948,8 +1000,23 @@ export default function MapScreen() {
       hasCoords: Boolean(userLocation),
       requestPermission: requestUserLocationPermission,
       onGoToLocation: () => {
+        const coords = useLocationStore.getState().coords ?? userLocation;
+        if (!coords) {
+          return;
+        }
         webViewRef.current?.injectJavaScript(
-          buildGoToUserLocationJavascript(CAMPUS_USER_LOCATION_ZOOM)
+          buildSetUserLocationJavascript(
+            coords.latitude,
+            coords.longitude,
+            coords.accuracy
+          )
+        );
+        webViewRef.current?.injectJavaScript(
+          buildGoToUserLocationJavascript(
+            CAMPUS_USER_LOCATION_ZOOM,
+            coords.latitude,
+            coords.longitude
+          )
         );
       },
     });
@@ -1600,7 +1667,8 @@ export default function MapScreen() {
         setMapStatus('ready');
         setMapError('');
         setMapBearing(0);
-        sendMarkers();
+        lastMarkerJsonRef.current = '';
+        sendMarkers(true);
         webViewRef.current?.injectJavaScript(`
           if (window.map && window.map.resize) { window.map.resize(); }
           if (typeof window.sendCenter === 'function') { window.sendCenter(); }
@@ -1656,7 +1724,7 @@ export default function MapScreen() {
 
       if (data.type === 'BEARING_CHANGED' && typeof data.bearing === 'number') {
         if (!Number.isFinite(data.bearing)) return;
-        setMapBearing(((data.bearing % 360) + 360) % 360);
+        setMapBearing(data.bearing);
         return;
       }
 
@@ -1675,7 +1743,11 @@ export default function MapScreen() {
           data.longitude
         );
         if (nextBounds) {
-          setCurrentViewportBounds(nextBounds);
+          setCurrentViewportBounds((current) =>
+            mapViewportBoundsNearlyEqual(current, nextBounds)
+              ? current
+              : nextBounds
+          );
           // Skip auto-load only on the true unset bootstrap. Densest-campus
           // fallback often lands on Brown's coords too — still load once the
           // user/system has chosen that focus.
@@ -1756,10 +1828,7 @@ export default function MapScreen() {
     <View className="flex-1 bg-brand">
       <WebView
         accessibilityLabel={`${currentSchool ? `Campus map for ${currentSchool.name}` : 'Explore map'}. ${spots.length} skate ${spots.length === 1 ? 'spot' : 'spots'} available. Use the map or the accessible spot actions to select a spot.`}
-        accessibilityActions={spots.map((spot) => ({
-          name: `select-${spot.id}`,
-          label: `Select ${spot.name}`,
-        }))}
+        accessibilityActions={spotAccessibilityActions}
         onAccessibilityAction={(event) => {
           const spotId = event.nativeEvent.actionName.replace('select-', '');
           if (spots.some((spot) => spot.id === spotId)) {
@@ -1859,7 +1928,6 @@ export default function MapScreen() {
         accessibilityLabel="Map navigation"
       >
         <MapCompassButton
-          bearing={mapBearing}
           disabled={mapStatus !== 'ready'}
           onPress={() => {
             webViewRef.current?.injectJavaScript(
@@ -2168,6 +2236,8 @@ export default function MapScreen() {
 
       {mapStatus === 'ready' &&
       !loading &&
+      !searchAreaLoading &&
+      !showSearchThisArea &&
       !error &&
       spotsFetchedAt &&
       spots.length === 0 &&
@@ -2349,11 +2419,11 @@ export default function MapScreen() {
             })}
             initialScrollIndex={0}
             onMomentumScrollEnd={handleSheetScrollEnd}
-            extraData={{
-              selectedSpotId,
-              deletingSpotId,
-              commentCounts,
-            }}
+            extraData={commentCounts}
+            initialNumToRender={2}
+            maxToRenderPerBatch={2}
+            windowSize={3}
+            removeClippedSubviews
             renderItem={({ item }) => (
               <MapSpotSheetPage
                 spot={item}
