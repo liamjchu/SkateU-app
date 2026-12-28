@@ -29,6 +29,7 @@ create table if not exists public.spots (
   longitude          double precision not null check (longitude between -180 and 180),
   city               text,
   state              text,
+  country            text check (country is null or country ~ '^[A-Z]{2}$'),
   image_urls         text[] not null default '{}' check (array_length(image_urls, 1) is null or array_length(image_urls, 1) <= 3),
   kind               text not null default 'street',
   source             text,

@@ -75,7 +75,8 @@ function requiredEnvironmentValue(name: string): string {
 export function getSupabaseAdmin(): SupabaseClient<Database> {
   if (!supabaseAdmin) {
     supabaseAdmin = createClient<Database>(
-      requiredEnvironmentValue("NEXT_PUBLIC_SUPABASE_URL"),
+      process.env.SUPABASE_URL?.trim() ||
+        requiredEnvironmentValue("NEXT_PUBLIC_SUPABASE_URL"),
       requiredEnvironmentValue("SUPABASE_SERVICE_ROLE_KEY"),
       {
         auth: {

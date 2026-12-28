@@ -1,4 +1,8 @@
-import { formatSpotPlaceLabel, spotPlaceFromGeocode } from '../spotPlace';
+import {
+  formatSpotPlaceLabel,
+  normalizeSpotCountryCode,
+  spotPlaceFromGeocode,
+} from '../spotPlace';
 
 describe('formatSpotPlaceLabel', () => {
   it('formats US city + state code', () => {
@@ -53,5 +57,21 @@ describe('spotPlaceFromGeocode', () => {
 
   it('returns null when nothing usable is present', () => {
     expect(spotPlaceFromGeocode({})).toBeNull();
+  });
+});
+
+describe('normalizeSpotCountryCode', () => {
+  it('prefers an ISO country code', () => {
+    expect(
+      normalizeSpotCountryCode({
+        country: 'Germany',
+        isoCountryCode: 'de',
+      })
+    ).toBe('DE');
+  });
+
+  it('maps United States names and USPS states to US', () => {
+    expect(normalizeSpotCountryCode({ country: 'United States' })).toBe('US');
+    expect(normalizeSpotCountryCode({ state: 'CA' })).toBe('US');
   });
 });

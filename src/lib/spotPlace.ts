@@ -1,5 +1,5 @@
 import { getExpoLocation } from './expoLocation';
-import { normalizeUsStateCode } from './usStateCode';
+import { normalizeUsStateCode, parseClientUsStateCode } from './usStateCode';
 
 export type SpotPlaceParts = {
   city: string;
@@ -21,6 +21,47 @@ function cleanPart(value: string | null | undefined): string {
     return '';
   }
   return value.replace(/\s+/g, ' ').trim().slice(0, MAX_PLACE_PART);
+}
+
+const ISO_COUNTRY_CODE = /^[A-Z]{2}$/;
+
+/**
+ * Normalize a reverse-geocode country to an ISO 3166-1 alpha-2 code.
+ * US spots can also be inferred from a USPS state.
+ */
+export function normalizeSpotCountryCode(options: {
+  country?: string | null;
+  isoCountryCode?: string | null;
+  state?: string | null;
+}): string | null {
+  const iso = cleanPart(options.isoCountryCode).toUpperCase();
+  if (ISO_COUNTRY_CODE.test(iso)) {
+    return iso;
+  }
+
+  const country = cleanPart(options.country);
+  const countryUpper = country.toUpperCase();
+  if (ISO_COUNTRY_CODE.test(countryUpper)) {
+    return countryUpper;
+  }
+
+  const countryLower = country.toLowerCase();
+  if (
+    countryLower === 'united states' ||
+    countryLower === 'united states of america' ||
+    countryLower === 'usa'
+  ) {
+    return 'US';
+  }
+
+  if (
+    parseClientUsStateCode(options.state) ||
+    normalizeUsStateCode(options.state)
+  ) {
+    return 'US';
+  }
+
+  return null;
 }
 
 /**

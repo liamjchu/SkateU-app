@@ -64,7 +64,8 @@ async function waitlistRateLimitRetryAfterSeconds(
 }
 
 async function dispatchConfirmationEmail(email: string): Promise<boolean> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl =
+    process.env.SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const dispatchSecret = process.env.SUBSCRIPTION_DISPATCH_SECRET;
 

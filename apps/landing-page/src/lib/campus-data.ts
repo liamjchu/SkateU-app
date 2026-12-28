@@ -6,6 +6,7 @@ import {
   mapSpotRow,
   MIN_SCHOOL_SEARCH_LENGTH,
   SCHOOL_SEARCH_LIMIT,
+  SPOTS_PAGE_SIZE,
   isSchoolId,
   type CampusSchool,
   type CampusSpot,
@@ -69,14 +70,43 @@ export async function getPopularSchool(): Promise<CampusSchool | null> {
   return rows[0] ?? null;
 }
 
+async function getPagedSpotRows(
+  params: Record<string, string>,
+  maxRows: number
+): Promise<unknown[]> {
+  const rows: unknown[] = [];
+
+  for (let offset = 0; rows.length < maxRows; offset += SPOTS_PAGE_SIZE) {
+    const pageLimit = Math.min(SPOTS_PAGE_SIZE, maxRows - rows.length);
+    const page = await getJson("/rest/v1/spots", {
+      ...params,
+      limit: String(pageLimit),
+      offset: String(offset),
+    });
+
+    if (!Array.isArray(page)) {
+      throw new CampusDataError("School data could not be read.");
+    }
+
+    rows.push(...page);
+    if (page.length < pageLimit) {
+      break;
+    }
+  }
+
+  return rows.slice(0, maxRows);
+}
+
 export async function getAllSpots(): Promise<CampusSpot[]> {
   return mapRows(
-    await getJson("/rest/v1/spots", {
-      status: VISIBLE_SPOT_STATUSES,
-      select: SPOT_SELECT,
-      order: "name.asc",
-      limit: String(ALL_SPOTS_LIMIT),
-    }),
+    await getPagedSpotRows(
+      {
+        status: VISIBLE_SPOT_STATUSES,
+        select: SPOT_SELECT,
+        order: "name.asc",
+      },
+      ALL_SPOTS_LIMIT
+    ),
     mapSpotRow
   );
 }
@@ -87,12 +117,15 @@ export async function getSchoolSpots(schoolId: string): Promise<CampusSpot[]> {
   }
 
   return mapRows(
-    await getJson("/rest/v1/spots", {
-      school_id: `eq.${schoolId}`,
-      status: VISIBLE_SPOT_STATUSES,
-      select: SPOT_SELECT,
-      order: "name.asc",
-    }),
+    await getPagedSpotRows(
+      {
+        school_id: `eq.${schoolId}`,
+        status: VISIBLE_SPOT_STATUSES,
+        select: SPOT_SELECT,
+        order: "name.asc",
+      },
+      ALL_SPOTS_LIMIT
+    ),
     mapSpotRow
   );
 }
@@ -153,7 +186,11 @@ async function readResponse(response: Response): Promise<unknown> {
 }
 
 function requiredConfig(): { url: string; apiKey: string } {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  // Server REST must hit the project API host. A custom auth domain such as
+  // auth.skateu.app does not serve /rest/v1 and returns "Project not specified."
+  const url =
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const apiKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
   if (!url || !apiKey) {

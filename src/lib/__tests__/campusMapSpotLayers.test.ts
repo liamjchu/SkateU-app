@@ -1,8 +1,8 @@
+import { colors } from '../../constants/colors';
 import {
   SKATEPARK_PIN_IMAGE_ID,
-  SPOT_CLUSTER_COUNT_LAYER_ID,
-  SPOT_CLUSTERS_LAYER_ID,
   SPOT_PINS_LAYER_ID,
+  SPOT_SKATEPARK_PINS_LAYER_ID,
   SPOTS_SOURCE_ID,
   STREET_PIN_IMAGE_ID,
   getCampusMapSpotLayersScript,
@@ -14,16 +14,23 @@ describe('getCampusMapSpotLayersScript', () => {
     skateparkPinDataUri: 'data:image/svg+xml,park',
   });
 
-  it('draws spots as clustered GeoJSON layers instead of DOM markers', () => {
+  it('draws street and skatepark pins on separate GPU layers', () => {
     expect(script).toContain(JSON.stringify(SPOTS_SOURCE_ID));
-    expect(script).toContain('cluster: true');
-    expect(script).toContain(SPOT_CLUSTERS_LAYER_ID);
-    expect(script).toContain(SPOT_CLUSTER_COUNT_LAYER_ID);
     expect(script).toContain(SPOT_PINS_LAYER_ID);
+    expect(script).toContain(SPOT_SKATEPARK_PINS_LAYER_ID);
     expect(script).toContain(STREET_PIN_IMAGE_ID);
     expect(script).toContain(SKATEPARK_PIN_IMAGE_ID);
+    expect(script).toContain("kindFilter(kind, window.selectedSpotId || null)");
+    expect(script).toContain("'skatepark'");
     expect(script).toContain('window.renderSpots');
+    expect(script).toContain('window.appendSpots');
     expect(script).toContain('setData');
+    expect(script).toContain('icon-allow-overlap');
+    expect(script).toContain('rasterizePinImage');
+    expect(script).toContain(JSON.stringify(colors.white));
+    expect(script).toContain(JSON.stringify(colors.accent));
+    expect(script).not.toContain('cluster: true');
+    expect(script).not.toContain("['match'");
     expect(script).not.toContain('spotsData.forEach');
   });
 
@@ -32,6 +39,6 @@ describe('getCampusMapSpotLayersScript', () => {
     expect(script).toContain('window.applySpotSelectionPaint');
     expect(script).toContain("window.map.on('style.load'");
     expect(script).toContain('window.raiseSpotLayers');
-    expect(script).toContain('getClusterExpansionZoom');
+    expect(script).not.toContain('getClusterExpansionZoom');
   });
 });

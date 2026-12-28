@@ -6,6 +6,7 @@ import { colors } from '../constants/colors';
 import {
   formatRewardedAdResetLabel,
   REWARDED_ADS_PER_DAY,
+  XP_PER_REWARDED_AD,
 } from '../lib/xpRank';
 
 type ProfileRewardedAdCtaProps = {
@@ -104,7 +105,7 @@ export default function ProfileRewardedAdCta({
         onPress={showAd}
         hitSlop={8}
         accessibilityRole="button"
-        accessibilityLabel={`Watch ad for plus 5 XP, ${remainingLabel}`}
+        accessibilityLabel={`Watch ad for plus ${XP_PER_REWARDED_AD} XP, ${remainingLabel}`}
         className="items-end"
       >
         <View className="flex-row items-center">
@@ -115,7 +116,7 @@ export default function ProfileRewardedAdCta({
             style={{ marginRight: 4 }}
           />
           <Text className="font-outfit-semibold text-sm text-accent">
-            Watch ad for +5 XP
+            Watch ad for +{XP_PER_REWARDED_AD} XP
           </Text>
         </View>
         <Text className="font-outfit-medium text-xs text-muted">

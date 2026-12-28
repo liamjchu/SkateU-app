@@ -56,6 +56,7 @@ export function useDraftSync(): void {
               city: place.city || place.label,
               state: place.region,
               country: place.country,
+              isoCountryCode: place.isoCountryCode,
             };
           },
         },

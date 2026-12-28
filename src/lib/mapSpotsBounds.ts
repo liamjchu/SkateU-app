@@ -4,8 +4,14 @@ import {
   type NearbyBoundingBox,
 } from './nearbySchools';
 
-/** Max pins returned for one map viewport query. */
+/** Max full spot records returned for older viewport clients. */
 export const MAP_VIEWPORT_SPOTS_LIMIT = 400;
+
+/** Page size for lean map-pin queries. Matches the usual PostgREST max-rows. */
+export const MAP_PIN_PAGE_SIZE = 1000;
+
+/** Safety cap so one full-map load cannot page forever. ~40k pins. */
+export const MAP_PIN_MAX_PAGES = 40;
 
 /**
  * Larger than a metro search. Android WebViews sometimes report the whole
@@ -210,14 +216,21 @@ export function mapViewportBoundsFilter(box: MapViewportBounds): string {
   )},longitude.gte.${round(box.minLng)},longitude.lte.${round(box.maxLng)})`;
 }
 
-export function boundsQueryString(box: MapViewportBounds): string {
+export function boundsQueryString(
+  box: MapViewportBounds,
+  options?: { mapPins?: boolean }
+): string {
   const round = (value: number) => value.toFixed(6);
-  return [
+  const parts = [
     `minLat=${round(box.minLat)}`,
     `maxLat=${round(box.maxLat)}`,
     `minLng=${round(box.minLng)}`,
     `maxLng=${round(box.maxLng)}`,
-  ].join('&');
+  ];
+  if (options?.mapPins) {
+    parts.push('fields=map');
+  }
+  return parts.join('&');
 }
 
 /**

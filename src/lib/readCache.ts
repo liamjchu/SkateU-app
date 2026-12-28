@@ -26,7 +26,7 @@ export const CONNECTION_REQUIRED_SAVE =
 export const MAP_TILES_UNAVAILABLE_GPS =
   'Map tiles unavailable — using GPS.';
 export const OFFLINE_MAP_SPOTS_MESSAGE =
-  'Showing cached spots. Search this area when you’re back online.';
+  'Showing cached spots. Retry when you’re back online.';
 
 const SCHOOL_TYPES: readonly SchoolType[] = [
   'k12_public',
@@ -156,6 +156,10 @@ export function parseCoordinates(
   return { latitude, longitude };
 }
 
+export function spotHasFullDetails(spot: Spot): boolean {
+  return spot.createdAt.length > 0;
+}
+
 export function parseSpot(value: unknown): Spot | null {
   if (!isRecord(value)) {
     return null;
@@ -163,29 +167,24 @@ export function parseSpot(value: unknown): Spot | null {
 
   const id = readString(value.id);
   const name = readString(value.name);
-  const description = readString(value.description);
   const latitude = readFiniteNumber(value.latitude);
   const longitude = readFiniteNumber(value.longitude);
-  const city = readString(value.city);
-  const state = readString(value.state);
-  const schoolName = readString(value.schoolName);
-  const createdAt = readString(value.createdAt);
-  const updatedAt = readString(value.updatedAt);
   if (
     id === null ||
     id.length === 0 ||
     name === null ||
-    description === null ||
     latitude === null ||
-    longitude === null ||
-    city === null ||
-    state === null ||
-    schoolName === null ||
-    createdAt === null ||
-    updatedAt === null
+    longitude === null
   ) {
     return null;
   }
+
+  const description = readString(value.description) ?? '';
+  const city = readString(value.city) ?? '';
+  const state = readString(value.state) ?? '';
+  const schoolName = readString(value.schoolName) ?? '';
+  const createdAt = readString(value.createdAt) ?? '';
+  const updatedAt = readString(value.updatedAt) ?? createdAt;
 
   const schoolId = readString(value.schoolId);
   const creatorUsername =

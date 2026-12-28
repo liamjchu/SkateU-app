@@ -22,6 +22,8 @@ import {
     MAX_IMAGE_BYTES,
     MAX_IMAGES,
     LEGACY_MAP_SPOTS_LIMIT,
+    MAP_PIN_PAGE_SIZE,
+    MAP_PIN_SELECT_COLUMNS,
     MAP_SPOTS_LIMIT,
     MAX_SCHOOL_ID_LENGTH,
     NAME_MAX,
@@ -297,6 +299,7 @@ describe('buildInsertRecord', () => {
           city: fc.constant(null),
           state: fc.constant(null),
           country: fc.constant(null),
+          isoCountryCode: fc.constant(null),
         }),
         fc.string({ minLength: 1 }),
         fc.string({ minLength: 1 }),
@@ -510,6 +513,159 @@ describe('GET /api/spots', () => {
     expect(spotsUrl.searchParams.get('school_id')).toBeNull();
     expect(spotsUrl.searchParams.get('limit')).toBe(String(MAP_SPOTS_LIMIT));
     expect(spotsUrl.searchParams.get('and')).toContain('latitude.gte.30');
+  });
+
+  it('returns lean map pins for a viewport when fields=map', async () => {
+    setConfigured();
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
+      jsonResponse([
+        {
+          id: 'spot1',
+          school_id: 'school1',
+          name: 'Rail',
+          latitude: 10,
+          longitude: 20,
+          city: 'Austin',
+          state: 'TX',
+          kind: 'street',
+          source: null,
+          schools: { name: 'UT Austin', city: 'Austin', state: 'TX' },
+        },
+      ])
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request(
+        'https://app.test/api/spots?minLat=30&maxLat=31&minLng=-98&maxLng=-97&fields=map'
+      )
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      spots: [
+        {
+          id: 'spot1',
+          name: 'Rail',
+          description: '',
+          latitude: 10,
+          longitude: 20,
+          imageUris: [],
+          city: 'Austin',
+          state: 'TX',
+          kind: 'street',
+          source: null,
+          schoolId: 'school1',
+          schoolName: 'UT Austin',
+          creatorUserId: null,
+          creatorUsername: null,
+          creatorAvatarUrl: null,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+    });
+    const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(spotsUrl.searchParams.get('select')).toBe(MAP_PIN_SELECT_COLUMNS);
+    expect(spotsUrl.searchParams.get('limit')).toBe(String(MAP_PIN_PAGE_SIZE));
+    expect(spotsUrl.searchParams.get('offset')).toBe('0');
+  });
+
+  it('returns every lean map pin when fields=map has no viewport', async () => {
+    setConfigured();
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
+      jsonResponse([])
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request('https://app.test/api/spots?fields=map')
+    );
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ spots: [] });
+    const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(spotsUrl.searchParams.get('select')).toBe(MAP_PIN_SELECT_COLUMNS);
+    expect(spotsUrl.searchParams.get('limit')).toBe(String(MAP_PIN_PAGE_SIZE));
+    expect(spotsUrl.searchParams.get('and')).toBeNull();
+  });
+
+  it('pages lean map pins past the PostgREST max-rows cap', async () => {
+    setConfigured();
+    const firstPage = Array.from({ length: MAP_PIN_PAGE_SIZE }, (_, index) => ({
+      id: `spot-${index}`,
+      school_id: 'school1',
+      name: `Spot ${index}`,
+      latitude: 10,
+      longitude: 20,
+      city: 'Austin',
+      state: 'TX',
+      kind: 'street',
+      source: null,
+      schools: { name: 'UT Austin', city: 'Austin', state: 'TX' },
+    }));
+    const fetchMock: FetchMock = jest.fn(async (input: string | URL | Request) => {
+      const offset = new URL(String(input)).searchParams.get('offset');
+      if (offset === '0') {
+        return new Response(JSON.stringify(firstPage), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Range': `0-${MAP_PIN_PAGE_SIZE - 1}/${MAP_PIN_PAGE_SIZE + 1}`,
+          },
+        });
+      }
+      return jsonResponse([
+        {
+          id: 'spot-last',
+          school_id: 'school1',
+          name: 'Last rail',
+          latitude: 11,
+          longitude: 21,
+          city: 'Austin',
+          state: 'TX',
+          kind: 'street',
+          source: null,
+          schools: { name: 'UT Austin', city: 'Austin', state: 'TX' },
+        },
+      ]);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request('https://app.test/api/spots?fields=map')
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { spots: Array<{ id: string }> };
+    expect(body.spots).toHaveLength(MAP_PIN_PAGE_SIZE + 1);
+    expect(body.spots.at(-1)?.id).toBe('spot-last');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns one full spot for GET /api/spots?id=', async () => {
+    setConfigured();
+    const row: DatabaseSpot = {
+      id: 'spot1',
+      school_id: 'school1',
+      name: 'Rail',
+      description: 'A rail',
+      latitude: 10,
+      longitude: 20,
+      image_urls: ['https://img/1.jpg'],
+      created_at: '2024-01-01T00:00:00.000Z',
+      updated_at: '2024-01-01T00:00:00.000Z',
+      likes_count: 4,
+      comments_count: 12,
+      schools: { name: 'UT Austin', city: 'Austin', state: 'TX' },
+      creator: { username: 'skater_jane' },
+    };
+    global.fetch = jest.fn(async () => jsonResponse([row])) as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request('https://app.test/api/spots?id=spot1')
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { spot?: { id?: string; description?: string } };
+    expect(body.spot?.id).toBe('spot1');
+    expect(body.spot?.description).toBe('A rail');
   });
 
   const VIEWPORT_SPOTS_URL =
@@ -1309,10 +1465,12 @@ describe('POST /api/spots', () => {
       school_id: string | null;
       city: string;
       state: string;
+      country: string;
     };
     expect(inserted.school_id).toBeNull();
     expect(inserted.city).toBe('Los Angeles');
     expect(inserted.state).toBe('CA');
+    expect(inserted.country).toBe('US');
   });
 
   it('returns 422 with a gentle reason when moderation rejects the spot', async () => {

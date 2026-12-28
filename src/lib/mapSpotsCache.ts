@@ -4,7 +4,7 @@ import type { Spot } from '../types/spot';
 
 // Cap persisted map pins so AsyncStorage stays bounded.
 export const MAP_SPOTS_CACHE_AREA_CAP = 3;
-export const MAP_SPOTS_PER_AREA_CAP = 200;
+export const MAP_SPOTS_PER_AREA_CAP = 40000;
 
 /** Fallback key when browsing without a focused campus. */
 export const LAST_MAP_VIEWPORT_CACHE_KEY = '__last_viewport__';

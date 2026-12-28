@@ -14,7 +14,6 @@ import {
     Modal,
     NativeScrollEvent,
     NativeSyntheticEvent,
-    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -71,13 +70,6 @@ import {
     resolveMapOpenFocus,
 } from '../../lib/mapFocus';
 import {
-    mapViewportBoundsNearlyEqual,
-    queryBoundsForSearch,
-    shouldOfferSearchThisArea,
-    viewportForCamera,
-    type MapViewportBounds,
-} from '../../lib/mapSpotsBounds';
-import {
     isFreshTimestamp,
     MAP_SPOTS_FRESH_MS,
 } from '../../lib/freshness';
@@ -125,30 +117,6 @@ import type { Spot } from '../../types/spot';
 
 const EMPTY_COMMENT_COUNTS: Record<string, number> = {};
 
-function parseViewportBoundsMessage(data: {
-  minLat?: number;
-  maxLat?: number;
-  minLng?: number;
-  maxLng?: number;
-}): MapViewportBounds | null {
-  const { minLat, maxLat, minLng, maxLng } = data;
-  if (
-    typeof minLat !== 'number' ||
-    typeof maxLat !== 'number' ||
-    typeof minLng !== 'number' ||
-    typeof maxLng !== 'number' ||
-    !Number.isFinite(minLat) ||
-    !Number.isFinite(maxLat) ||
-    !Number.isFinite(minLng) ||
-    !Number.isFinite(maxLng) ||
-    minLat > maxLat ||
-    minLng > maxLng
-  ) {
-    return null;
-  }
-  return { minLat, maxLat, minLng, maxLng };
-}
-
 const COLLAPSED_SHEET_HEIGHT = 100;
 /** Handle, title, photo, and a 1-line description. Directions stay in the inner scroll. */
 const EXPANDED_SHEET_CONTENT_HEIGHT = 328;
@@ -167,13 +135,8 @@ const MAP_ATTRIBUTION_SHORT = {
 } as const;
 
 /** Bump when marker payload shape changes so iOS WebViews remount (Fast Refresh keeps stale DOM). */
-const MAP_MARKER_SCHEMA = 'gpu-spot-layers';
-
-/**
- * Clears the Search this area pill (top gap 8 + ~40 pill + 8 under) so status
- * banners stack below it instead of overlapping.
- */
-const SEARCH_THIS_AREA_STACK_OFFSET = 56;
+const MAP_MARKER_SCHEMA = 'gpu-kind-pins';
+const MAP_MARKER_CHUNK_SIZE = 400;
 
 export default function MapScreen() {
   const webViewRef = useRef<WebView>(null);
@@ -191,7 +154,6 @@ export default function MapScreen() {
   const userId = useAuthStore((state) => state.user?.id);
   const draftSpots = useDraftSpotsStore((state) => state.drafts);
   const spots = useSpotsStore((s) => s.spots);
-  const mapBounds = useSpotsStore((s) => s.mapBounds);
   const mySpots = useSpotsStore((s) => s.mySpots);
   const myLoading = useSpotsStore((s) => s.myLoading);
   const deleteSpot = useSpotsStore((s) => s.deleteSpot);
@@ -207,6 +169,9 @@ export default function MapScreen() {
   const spotsFetchedAt = useSpotsStore((s) => s.spotsFetchedAt);
   const spotsFromCache = useSpotsStore((s) => s.spotsFromCache);
   const fetchSpots = useSpotsStore((s) => s.fetchSpots);
+  const fetchSpotDetails = useSpotsStore((s) => s.fetchSpotDetails);
+  const ensureMapSpot = useSpotsStore((s) => s.ensureMapSpot);
+  const clearFocusedMapSpot = useSpotsStore((s) => s.clearFocusedMapSpot);
   const restoreCachedMapSpots = useSpotsStore((s) => s.restoreCachedMapSpots);
   const schools = useSchools((state) => state.schools);
   const popularSchools = useSchools((state) => state.popularSchools);
@@ -269,14 +234,12 @@ export default function MapScreen() {
   const didSelectInitialSpotRef = useRef(false);
   const [deletingSpotId, setDeletingSpotId] = useState<string | null>(null);
   const missingSpotAlertedRef = useRef<string | undefined>(undefined);
+  const [pendingRequestedSpotId, setPendingRequestedSpotId] = useState<
+    string | null
+  >(null);
   const lastMarkerPressRef = useRef<{ id: string; at: number } | null>(null);
   const [emptySpotsNoticeDismissed, setEmptySpotsNoticeDismissed] =
     useState(false);
-  const [currentViewportBounds, setCurrentViewportBounds] =
-    useState<MapViewportBounds | null>(null);
-  const [searchAreaLoading, setSearchAreaLoading] = useState(false);
-  const hasAutoLoadedViewportRef = useRef(false);
-  const pendingAndroidSearchRef = useRef(false);
   const sheetHeight = useSharedValue(0);
   const sheetTranslateY = useSharedValue(0);
   const sheetStartY = useSharedValue(0);
@@ -451,8 +414,6 @@ export default function MapScreen() {
       return;
     }
 
-    // New campus / deep-link focus: auto-load pins for the destination area.
-    hasAutoLoadedViewportRef.current = false;
     lastFlownGenerationRef.current = cameraGeneration;
     lastMapCenterRef.current = {
       latitude: validLat,
@@ -461,8 +422,6 @@ export default function MapScreen() {
     webViewRef.current?.injectJavaScript(
       buildFlyToCampusJavascript(validLat, validLng)
     );
-    // flyTo is a no-op when already centered (e.g. densest campus = Brown
-    // bootstrap). Force a bounds message so Search / auto-load still run.
     webViewRef.current?.injectJavaScript(`
       if (typeof window.sendCenter === 'function') { window.sendCenter(); }
       true;
@@ -648,6 +607,7 @@ export default function MapScreen() {
               type: 'CURRENT_BOUNDS',
               latitude: center.lat,
               longitude: center.lng,
+              zoom: window.map.getZoom(),
               layer: window.currentLayer === 'satellite' ? 'satellite' : 'default',
             };
             let reportedBounds = false;
@@ -658,13 +618,17 @@ export default function MapScreen() {
                 const north = mapBounds.getNorth();
                 const west = mapBounds.getWest();
                 const east = mapBounds.getEast();
+                const latSpan = north - south;
+                const lngSpan = east - west;
                 if (
                   isFinite(south) &&
                   isFinite(north) &&
                   isFinite(west) &&
                   isFinite(east) &&
                   south <= north &&
-                  west <= east
+                  west <= east &&
+                  latSpan <= 20 &&
+                  lngSpan <= 30
                 ) {
                   payload.minLat = south;
                   payload.maxLat = north;
@@ -771,7 +735,29 @@ export default function MapScreen() {
       return;
     }
     lastMarkerJsonRef.current = markerJson;
-    webViewRef.current.injectJavaScript(`window.renderSpots(${markerJson}); true;`);
+    if (spotMarkers.length <= MAP_MARKER_CHUNK_SIZE) {
+      webViewRef.current.injectJavaScript(
+        `window.renderSpots(${markerJson}); true;`
+      );
+      return;
+    }
+
+    const firstChunk = JSON.stringify(spotMarkers.slice(0, MAP_MARKER_CHUNK_SIZE));
+    webViewRef.current.injectJavaScript(
+      `window.renderSpots(${firstChunk}); true;`
+    );
+    for (
+      let index = MAP_MARKER_CHUNK_SIZE;
+      index < spotMarkers.length;
+      index += MAP_MARKER_CHUNK_SIZE
+    ) {
+      const chunk = JSON.stringify(
+        spotMarkers.slice(index, index + MAP_MARKER_CHUNK_SIZE)
+      );
+      webViewRef.current.injectJavaScript(
+        `if (window.appendSpots) { window.appendSpots(${chunk}); } true;`
+      );
+    }
   }, [spots]);
 
   // Inject marker-only spot data into the map when spots change,
@@ -801,53 +787,16 @@ export default function MapScreen() {
     webViewRef.current?.injectJavaScript(buildSelectSpotJavascript(selectedSpotId));
   }, [mapStatus, selectedSpotId]);
 
-  const loadSpotsForBounds = useCallback(
-    async (bounds: MapViewportBounds, options?: { showButtonSpinner?: boolean }) => {
-      const cameraBounds = viewportForCamera(
-        bounds,
-        (bounds.minLat + bounds.maxLat) / 2,
-        (bounds.minLng + bounds.maxLng) / 2
-      );
-      if (!cameraBounds) {
-        return;
-      }
-      const queryBounds = queryBoundsForSearch(cameraBounds);
-      if (options?.showButtonSpinner) {
-        setSearchAreaLoading(true);
-      }
-      try {
-        await fetchSpots(queryBounds, session?.access_token, {
-          cacheSchoolId: schoolId ?? null,
-          // Keep the unpadded camera box as mapBounds so Search this area
-          // timing stays stable and focus refresh does not pad twice.
-          displayBounds: cameraBounds,
-        });
-        setEmptySpotsNoticeDismissed(false);
-      } finally {
-        if (options?.showButtonSpinner) {
-          setSearchAreaLoading(false);
-        }
-      }
-    },
-    [fetchSpots, schoolId, session?.access_token]
-  );
+  const loadAllMapSpots = useCallback(async () => {
+    await fetchSpots(session?.access_token, {
+      cacheSchoolId: schoolId ?? null,
+    });
+    setEmptySpotsNoticeDismissed(false);
+  }, [fetchSpots, schoolId, session?.access_token]);
 
-  // Cold start / offline: restore cached pins for campus focus or last viewport.
-  // Skip only while the camera is still the unset Brown bootstrap placeholder.
-  // Android closed-beta builds cached the unfiltered list; painting that hides
-  // Search this area and looks like every pin loaded at once.
+  // Cold start / offline: restore the last full pin cache while the live list loads.
   useEffect(() => {
-    if (Platform.OS === 'android') {
-      return;
-    }
     if (spots.length > 0 || spotsFetchedAt) {
-      return;
-    }
-    if (
-      !schoolId &&
-      !hasUserChosenFocus &&
-      isUnsetMapCenter(validLat, validLng)
-    ) {
       return;
     }
     restoreCachedMapSpots({
@@ -858,7 +807,6 @@ export default function MapScreen() {
   }, [
     currentSchool?.lat,
     currentSchool?.lng,
-    hasUserChosenFocus,
     restoreCachedMapSpots,
     schoolId,
     spots.length,
@@ -866,6 +814,10 @@ export default function MapScreen() {
     validLat,
     validLng,
   ]);
+
+  useEffect(() => {
+    void loadAllMapSpots();
+  }, [loadAllMapSpots]);
 
   // Refetch when the screen regains focus so a spot just created on the
   // add-spot screen shows up on return.
@@ -887,7 +839,7 @@ export default function MapScreen() {
       }
 
       // Android freezeOnBlur can thaw a live WebView without remounting —
-      // re-assert ready + bounds so Search this area and pins come back.
+      // re-assert ready + bounds so pins come back.
       webViewRef.current?.injectJavaScript(`
         if (window.map && window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
           window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'WEBVIEW_READY' }));
@@ -898,64 +850,39 @@ export default function MapScreen() {
         true;
       `);
 
-      // Refresh pins for the last searched area only (do not chase every pan).
-      const bounds = useSpotsStore.getState().mapBounds;
       const fetchedAt = useSpotsStore.getState().spotsFetchedAt;
       const fromCache = useSpotsStore.getState().spotsFromCache;
       const hasPins = useSpotsStore.getState().spots.length > 0;
+      const alreadyLoading = useSpotsStore.getState().loading;
       if (
-        bounds &&
+        !alreadyLoading &&
         (fromCache ||
           !hasPins ||
           !isFreshTimestamp(fetchedAt, MAP_SPOTS_FRESH_MS))
       ) {
-        void loadSpotsForBounds(bounds);
+        void loadAllMapSpots();
       }
     }, [
       fetchMySpots,
-      loadSpotsForBounds,
+      loadAllMapSpots,
       recoverStaleSubmittingDrafts,
       session?.access_token,
     ])
   );
 
-  // Offer Search before the first load (mapBounds null) and again after the
-  // camera moves far enough from the last searched area.
-  // Android does not auto-load: the button stays up until the user taps it,
-  // even before the WebView has reported a box.
-  // Hide the pill during the first auto-load so it does not cover Loading spots.
-  const showSearchThisArea =
-    !(loading && !searchAreaLoading) &&
-    (Platform.OS === 'android'
-      ? mapBounds === null ||
-        (currentViewportBounds !== null &&
-          shouldOfferSearchThisArea(mapBounds, currentViewportBounds))
-      : currentViewportBounds !== null &&
-        (mapBounds === null ||
-          shouldOfferSearchThisArea(mapBounds, currentViewportBounds)));
+  const mapStatusBannerTop = insets.top + exploreChromeHeight;
 
-  // Status banners share this top so they clear the Search this area pill.
-  const mapStatusBannerTop =
-    insets.top +
-    exploreChromeHeight +
-    (showSearchThisArea ? SEARCH_THIS_AREA_STACK_OFFSET : 0);
-
-  const handleSearchThisArea = useCallback(() => {
-    if (searchAreaLoading) {
+  useEffect(() => {
+    if (!selectedSpotId) {
       return;
     }
-    triggerHaptic('selection');
-    if (!currentViewportBounds) {
-      pendingAndroidSearchRef.current = true;
-      webViewRef.current?.injectJavaScript(`
-        if (window.map && window.map.resize) { window.map.resize(); }
-        if (typeof window.sendCenter === 'function') { window.sendCenter(); }
-        true;
-      `);
-      return;
-    }
-    void loadSpotsForBounds(currentViewportBounds, { showButtonSpinner: true });
-  }, [currentViewportBounds, loadSpotsForBounds, searchAreaLoading]);
+    void fetchSpotDetails(selectedSpotId, session?.access_token);
+    sheetSpots.forEach((spot) => {
+      if (spot.id !== selectedSpotId) {
+        void fetchSpotDetails(spot.id, session?.access_token);
+      }
+    });
+  }, [fetchSpotDetails, selectedSpotId, session?.access_token, sheetSpots]);
 
   useEffect(() => {
     const accessToken = session?.access_token;
@@ -1039,15 +966,58 @@ export default function MapScreen() {
   useEffect(() => {
     if (focusSpotId) {
       didSelectInitialSpotRef.current = false;
+      missingSpotAlertedRef.current = undefined;
     }
   }, [focusSpotId]);
 
   useEffect(() => {
     const requestedSpotId = focusSpotId ?? initialSpotId;
-    if (!requestedSpotId || didSelectInitialSpotRef.current) {
+    if (!requestedSpotId) {
+      clearFocusedMapSpot();
       return;
     }
-    if (!spotsFetchedAt) {
+
+    const state = useSpotsStore.getState();
+    const localSpot =
+      state.spots.find((item) => item.id === requestedSpotId) ??
+      state.mySpots.find((item) => item.id === requestedSpotId) ??
+      state.likedSpots.find((item) => item.id === requestedSpotId) ??
+      state.recentSpots.find((item) => item.id === requestedSpotId) ??
+      null;
+    if (localSpot) {
+      setPendingRequestedSpotId(null);
+      ensureMapSpot(localSpot);
+      return;
+    }
+
+    let cancelled = false;
+    setPendingRequestedSpotId(requestedSpotId);
+    void fetchSpotDetails(requestedSpotId, session?.access_token).then((spot) => {
+      if (cancelled) {
+        return;
+      }
+      if (spot) {
+        ensureMapSpot(spot);
+      }
+      setPendingRequestedSpotId((current) =>
+        current === requestedSpotId ? null : current
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    clearFocusedMapSpot,
+    ensureMapSpot,
+    fetchSpotDetails,
+    focusSpotId,
+    initialSpotId,
+    session?.access_token,
+  ]);
+
+  useEffect(() => {
+    const requestedSpotId = focusSpotId ?? initialSpotId;
+    if (!requestedSpotId || didSelectInitialSpotRef.current) {
       return;
     }
 
@@ -1061,13 +1031,12 @@ export default function MapScreen() {
     setSheetSpots(nearbySpotsForSheet(spots, spot));
     setSheetOriginId(spot.id);
     setSelectedSpotId(spot.id);
-  }, [focusSpotId, initialSpotId, spots, spotsFetchedAt]);
+  }, [focusSpotId, initialSpotId, spots]);
 
   const retryMap = useCallback(() => {
     htmlMapLayerRef.current = mapLayer;
     webViewReadyRef.current = false;
     tileErrorCountRef.current = 0;
-    hasAutoLoadedViewportRef.current = false;
     setTilesDegraded(false);
     setMapError('');
     setMapStatus('loading');
@@ -1077,19 +1046,24 @@ export default function MapScreen() {
   const retrySpots = useCallback(() => {
     missingSpotAlertedRef.current = undefined;
     didSelectInitialSpotRef.current = false;
-    const bounds = currentViewportBounds ?? mapBounds;
-    if (bounds) {
-      void loadSpotsForBounds(bounds, { showButtonSpinner: true });
-    }
-  }, [currentViewportBounds, loadSpotsForBounds, mapBounds]);
+    void loadAllMapSpots();
+  }, [loadAllMapSpots]);
 
   useEffect(() => {
     const requestedSpotId = focusSpotId ?? initialSpotId;
-    const requestedSpot = spots.find((item) => item.id === requestedSpotId);
+    const store = useSpotsStore.getState();
+    const requestedSpot =
+      spots.find((item) => item.id === requestedSpotId) ??
+      (store.focusedMapSpot?.id === requestedSpotId
+        ? store.focusedMapSpot
+        : undefined) ??
+      store.mySpots.find((item) => item.id === requestedSpotId) ??
+      store.likedSpots.find((item) => item.id === requestedSpotId) ??
+      store.recentSpots.find((item) => item.id === requestedSpotId);
     const status = getSpotSelectionStatus({
       requestedSpotId,
       selectedSpot: requestedSpot,
-      loading,
+      loading: loading || pendingRequestedSpotId === requestedSpotId,
       spotsFetchedAt,
       error,
     });
@@ -1097,12 +1071,21 @@ export default function MapScreen() {
     if (
       (status === 'missing' || status === 'failed') &&
       requestedSpotId &&
-      missingSpotAlertedRef.current !== requestedSpotId
+      missingSpotAlertedRef.current !== requestedSpotId &&
+      didSelectInitialSpotRef.current === false
     ) {
       missingSpotAlertedRef.current = requestedSpotId;
       Alert.alert(SPOT_LOAD_FAILED_MESSAGE);
     }
-  }, [error, focusSpotId, initialSpotId, loading, spots, spotsFetchedAt]);
+  }, [
+    error,
+    focusSpotId,
+    initialSpotId,
+    loading,
+    pendingRequestedSpotId,
+    spots,
+    spotsFetchedAt,
+  ]);
 
   useEffect(() => {
     if (!selectedSpotId || selectedSpot) {
@@ -1737,48 +1720,6 @@ export default function MapScreen() {
           latitude: data.latitude,
           longitude: data.longitude,
         };
-        const nextBounds = viewportForCamera(
-          parseViewportBoundsMessage(data),
-          data.latitude,
-          data.longitude
-        );
-        if (nextBounds) {
-          setCurrentViewportBounds((current) =>
-            mapViewportBoundsNearlyEqual(current, nextBounds)
-              ? current
-              : nextBounds
-          );
-          // Skip auto-load only on the true unset bootstrap. Densest-campus
-          // fallback often lands on Brown's coords too — still load once the
-          // user/system has chosen that focus.
-          const focus = useMapFocusStore.getState();
-          const cameraUnset = isUnsetMapCenter(data.latitude, data.longitude);
-          const focusUnset =
-            !Number.isFinite(focus.latitude) ||
-            !Number.isFinite(focus.longitude) ||
-            isUnsetMapCenter(focus.latitude, focus.longitude);
-          // Ignore a leftover bootstrap frame after the camera target has
-          // already moved. If the map is actually staying on that center, load.
-          const staleBootstrap =
-            cameraUnset && !focusUnset && !focus.hasUserChosenFocus;
-          const userAskedToSearch = pendingAndroidSearchRef.current;
-          if (userAskedToSearch) {
-            pendingAndroidSearchRef.current = false;
-          }
-          // Android getBounds() used to be the whole globe, which loaded every
-          // pin and then hid Search this area. Wait for the tap instead.
-          const shouldAutoLoad =
-            Platform.OS !== 'android' &&
-            !hasAutoLoadedViewportRef.current &&
-            !staleBootstrap;
-          if (userAskedToSearch || shouldAutoLoad) {
-            hasAutoLoadedViewportRef.current = true;
-            void loadSpotsForBounds(
-              nextBounds,
-              userAskedToSearch ? { showButtonSpinner: true } : undefined
-            );
-          }
-        }
         return;
       }
 
@@ -1888,39 +1829,6 @@ export default function MapScreen() {
           }
         }}
       />
-      {mapStatus === 'ready' && showSearchThisArea ? (
-        <View
-          className="absolute left-0 right-0 z-[1000] items-center px-4"
-          style={{
-            top: insets.top + exploreChromeHeight + 8,
-            zIndex: 1000,
-            elevation: 24,
-          }}
-          pointerEvents="box-none"
-          collapsable={false}
-          renderToHardwareTextureAndroid
-        >
-          <FeedbackPressable
-            haptic="selection"
-            onPress={handleSearchThisArea}
-            disabled={searchAreaLoading}
-            className="flex-row items-center rounded-full bg-white px-4 py-2.5"
-            style={styles.mapControl}
-            accessibilityRole="button"
-            accessibilityLabel="Search this area for skate spots"
-            accessibilityState={{ busy: searchAreaLoading }}
-          >
-            {searchAreaLoading ? (
-              <ActivityIndicator color={colors.brand} />
-            ) : (
-              <Feather name="refresh-cw" size={14} color={colors.brand} />
-            )}
-            <Text className="ml-2 font-outfit-bold text-sm text-brand">
-              {searchAreaLoading ? 'Searching…' : 'Search this area'}
-            </Text>
-          </FeedbackPressable>
-        </View>
-      ) : null}
       <View
         className="absolute left-4 z-[999] gap-2.5"
         style={{ bottom: 48 }}
@@ -2220,7 +2128,7 @@ export default function MapScreen() {
             </FeedbackPressable>
           </View>
         </View>
-      ) : mapStatus === 'ready' && loading && !searchAreaLoading ? (
+      ) : mapStatus === 'ready' && loading ? (
         <View
           className="absolute left-0 right-0 z-40 items-center"
           style={{ top: mapStatusBannerTop }}
@@ -2236,8 +2144,6 @@ export default function MapScreen() {
 
       {mapStatus === 'ready' &&
       !loading &&
-      !searchAreaLoading &&
-      !showSearchThisArea &&
       !error &&
       spotsFetchedAt &&
       spots.length === 0 &&

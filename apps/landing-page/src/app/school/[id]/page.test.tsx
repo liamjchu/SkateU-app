@@ -24,8 +24,12 @@ vi.mock("next/navigation", () => ({ notFound }));
 
 vi.mock("next/dynamic", () => ({
   default: () =>
-    function MockCampusMap() {
-      return <div aria-label="Campus map" />;
+    function MockCampusMap(props: { spots: Array<{ name: string }> }) {
+      return (
+        <div aria-label="Campus map">
+          {props.spots.map((item) => item.name).join(" ")}
+        </div>
+      );
     },
 }));
 
@@ -118,7 +122,8 @@ describe("school page", () => {
     expect(
       [...container.querySelectorAll("header a")].some((link) => link.textContent === "Search")
     ).toBe(true);
-    expect(container.querySelector("footer")?.className).toContain("hidden");
+    expect(container.querySelector("footer")).not.toBeNull();
+    expect(container.querySelector('a[href="/privacy"]')?.textContent).toBe("Privacy Policy");
     expect(container.firstElementChild?.className).toContain("h-dvh");
   });
 
@@ -183,9 +188,9 @@ describe("school page", () => {
     );
 
     await waitFor(() => {
-      expect(container.textContent).toContain("This school");
+      expect(container.textContent).toContain("Rail");
     });
-    expect(container.textContent).toContain("Virginia Tech");
+    expect(container.textContent).not.toContain("This school");
     expect(fetch).toHaveBeenCalledWith("/api/spots");
     vi.unstubAllGlobals();
   });

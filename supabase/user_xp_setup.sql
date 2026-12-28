@@ -125,7 +125,7 @@ as $$
       and public.spot_is_xp_eligible(s.status)
   ), 0)
   + coalesce((
-    select count(*)::int * 5
+    select count(*)::int * 10
     from public.rewarded_ad_claims rac
     where rac.user_id = target_user_id
   ), 0);

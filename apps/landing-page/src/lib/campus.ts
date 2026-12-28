@@ -1,6 +1,7 @@
 export const MIN_SCHOOL_SEARCH_LENGTH = 2;
 export const SCHOOL_SEARCH_LIMIT = 20;
 export const ALL_SPOTS_LIMIT = 5000;
+export const SPOTS_PAGE_SIZE = 1000;
 export const CAMPUS_MAP_ZOOM = 15.5;
 export const CAMPUS_MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 

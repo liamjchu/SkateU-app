@@ -17,6 +17,7 @@ import {
   formatXpToNextLabel,
   rankProgress,
   REWARDED_ADS_PER_DAY,
+  XP_PER_REWARDED_AD,
 } from '../lib/xpRank';
 
 type ProfileXpPanelProps = {
@@ -148,8 +149,8 @@ export default function ProfileXpPanel({ xpTotal }: ProfileXpPanelProps) {
           accessibilityRole="button"
           accessibilityLabel={
             remainingLabel
-              ? `Watch ad for plus 5 XP, ${remainingLabel}`
-              : 'Watch ad for plus 5 XP'
+              ? `Watch ad for plus ${XP_PER_REWARDED_AD} XP, ${remainingLabel}`
+              : `Watch ad for plus ${XP_PER_REWARDED_AD} XP`
           }
           className="items-end"
         >
@@ -161,7 +162,7 @@ export default function ProfileXpPanel({ xpTotal }: ProfileXpPanelProps) {
               style={{ marginRight: 4 }}
             />
             <Text className="font-outfit-semibold text-sm text-accent">
-              Watch ad for +5 XP
+              Watch ad for +{XP_PER_REWARDED_AD} XP
             </Text>
           </View>
           {remainingLabel ? (

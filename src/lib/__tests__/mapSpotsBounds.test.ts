@@ -244,4 +244,20 @@ describe('boundsQueryString', () => {
       })
     ).toBe('minLat=30.000000&maxLat=31.000000&minLng=-98.000000&maxLng=-97.000000');
   });
+
+  it('asks the API for lean map pins when requested', () => {
+    expect(
+      boundsQueryString(
+        {
+          minLat: 30,
+          maxLat: 31,
+          minLng: -98,
+          maxLng: -97,
+        },
+        { mapPins: true }
+      )
+    ).toBe(
+      'minLat=30.000000&maxLat=31.000000&minLng=-98.000000&maxLng=-97.000000&fields=map'
+    );
+  });
 });

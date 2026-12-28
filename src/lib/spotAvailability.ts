@@ -6,6 +6,11 @@ export function getSpotSelectionStatus(input: {
   loading: boolean;
   spotsFetchedAt: string | null;
   error: string | null;
+  /**
+   * False while the map is still showing a previous viewport. A requested spot
+   * is only missing after the destination area has actually loaded.
+   */
+  destinationLoaded?: boolean;
 }): SpotSelectionStatus {
   if (!input.requestedSpotId) {
     return 'idle';
@@ -15,7 +20,11 @@ export function getSpotSelectionStatus(input: {
     return 'ready';
   }
 
-  if (!input.spotsFetchedAt || input.loading) {
+  if (
+    !input.spotsFetchedAt ||
+    input.loading ||
+    input.destinationLoaded === false
+  ) {
     return 'loading';
   }
 

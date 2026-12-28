@@ -87,7 +87,7 @@ export function SiteShell({
       </div>
 
       <footer
-        className={`relative z-10 mt-auto border-t border-white/40 bg-brand text-white ${campus ? "hidden md:block" : ""}`}
+        className="relative z-10 mt-auto border-t border-white/40 bg-brand text-white"
       >
         <div className="mx-auto flex w-full max-w-7xl flex-col items-center gap-3 px-5 py-5 text-center text-[11px] font-bold uppercase tracking-[0.12em] sm:flex-row sm:justify-between sm:px-10 sm:text-left sm:tracking-[0.16em] lg:px-16">
           <span>© 2026 SkateU</span>

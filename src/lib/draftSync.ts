@@ -31,6 +31,7 @@ type DraftSyncDeps = {
     city?: string | null;
     state?: string | null;
     country?: string | null;
+    isoCountryCode?: string | null;
   } | null>;
 };
 
@@ -104,6 +105,9 @@ export async function syncPendingDrafts(options: {
             ...(place?.city ? { city: place.city } : {}),
             ...(place?.state ? { state: place.state } : {}),
             ...(place?.country ? { country: place.country } : {}),
+            ...(place?.isoCountryCode
+              ? { isoCountryCode: place.isoCountryCode }
+              : {}),
           },
           options.accessToken,
           { signal }

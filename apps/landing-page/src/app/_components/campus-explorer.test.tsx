@@ -13,11 +13,19 @@ vi.mock("next/dynamic", () => ({
       schoolName: string;
       spots: Array<{ id: string; name: string }>;
       onSelectSpot: (spotId: string) => void;
+      onMapClick?: () => void;
     }) {
       return (
-        <div aria-label={`Map of ${props.schoolName}`}>
+        <div aria-label={`Map of ${props.schoolName}`} onClick={() => props.onMapClick?.()}>
           {props.spots.map((spot) => (
-            <button key={spot.id} type="button" onClick={() => props.onSelectSpot(spot.id)}>
+            <button
+              key={spot.id}
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onSelectSpot(spot.id);
+              }}
+            >
               {spot.name} marker
             </button>
           ))}
@@ -98,51 +106,29 @@ afterEach(() => {
 });
 
 describe("CampusExplorer", () => {
-  it("lists spots and opens the same card from the list or a marker", async () => {
+  it("opens spot info from a pin and closes it", async () => {
     window.history.replaceState(null, "", `/school/${school.id}`);
     const container = render(
       <CampusExplorer school={school} spots={[ledge, gap]} initialSpotId={null} />
     );
 
     expect(container.textContent).toContain("George Mason University");
-    expect(container.textContent).toContain("Fairfax, VA");
-    expect(container.textContent).toContain("2 spots");
+    expect(container.textContent).not.toContain("This school");
+    expect(container.textContent).not.toContain("All spots");
+    expect(container.querySelector("article")).toBeNull();
 
-    const listButton = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Gap"
-    );
-
-    if (!listButton) {
-      throw new Error("Spot row missing.");
-    }
-
-    click(listButton);
+    click(buttonNamed(container, "Gap marker"));
+    expect(container.querySelector("article")?.getAttribute("aria-label")).toBe("Gap");
     expect(container.textContent).toContain("No photo yet");
     expect(container.textContent).toContain("0 likes");
     expect(container.textContent).not.toContain("Added by");
     expect(window.location.search).toBe(`?spot=${gap.id}`);
 
-    const back = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Spot list"
-    );
-
-    if (!back) {
-      throw new Error("Back button missing.");
-    }
-
-    click(back);
-    expect(container.textContent).not.toContain("No photo yet");
+    click(buttonNamed(container, "Close"));
+    expect(container.querySelector("article")).toBeNull();
     expect(window.location.search).toBe("");
 
-    const marker = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Ledge marker"
-    );
-
-    if (!marker) {
-      throw new Error("Marker missing.");
-    }
-
-    click(marker);
+    click(buttonNamed(container, "Ledge marker"));
     expect(container.querySelector("img")?.getAttribute("src")).toBe(ledge.imageUrl);
     expect(container.textContent).toContain("Waxed curb");
     expect(container.textContent).toContain("1 like");
@@ -158,6 +144,15 @@ describe("CampusExplorer", () => {
     image.dispatchEvent(new Event("error"));
     await act(async () => undefined);
     expect(container.textContent).toContain("No photo yet");
+
+    const map = container.querySelector("[aria-label='Map of George Mason University']");
+
+    if (!(map instanceof HTMLElement)) {
+      throw new Error("Map missing.");
+    }
+
+    click(map);
+    expect(container.querySelector("article")).toBeNull();
   });
 
   it("opens a shared spot and ignores an unknown one", () => {
@@ -173,66 +168,58 @@ describe("CampusExplorer", () => {
     );
 
     expect(emptySelection.querySelector("article")).toBeNull();
-    expect(emptySelection.textContent).toContain("Ledge");
+    expect(emptySelection.textContent).toContain("Ledge marker");
   });
 
-  it("shows an empty campus", () => {
+  it("shows an empty campus as just the map", () => {
     const container = render(
       <CampusExplorer school={{ ...school, numSpots: 0 }} spots={[]} initialSpotId={null} />
     );
 
-    expect(container.textContent).toContain("0 spots");
-    expect(container.textContent).toContain("No spots at this school yet.");
-    expect(container.querySelector('a[href="/privacy"]')?.textContent).toBe("Privacy Policy");
-    expect(container.querySelector('a[href="/delete-account"]')?.textContent).toBe(
-      "Delete account"
-    );
+    expect(container.querySelector("[aria-label='Map of George Mason University']")).not.toBeNull();
+    expect(container.querySelector("article")).toBeNull();
+    expect(container.textContent).not.toContain("This school");
+    expect(container.textContent).not.toContain("All spots");
   });
 
-  it("loads every spot once, then returns to this school", async () => {
+  it("loads every spot when the map opens in all-spots mode", async () => {
     let resolveSpots: (response: Response) => void = () => undefined;
     const pending = new Promise<Response>((resolve) => {
       resolveSpots = resolve;
     });
     vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending));
     const container = render(
-      <CampusExplorer school={school} spots={[ledge, gap]} initialSpotId={null} />
+      <CampusExplorer school={school} spots={[ledge, gap]} initialSpotId={null} startWithAllSpots />
     );
 
-    click(buttonNamed(container, "All spots"));
-    expect(container.textContent).toContain("Loading spots…");
+    expect(container.textContent).toContain("Ledge marker");
+    expect(container.textContent).not.toContain("This school");
     await act(async () => {
       resolveSpots(jsonResponse({ spots: [ledge, rail, { name: "skip" }] }));
     });
     await waitFor(() => {
-      expect(container.textContent).toContain("This school");
+      expect(container.textContent).toContain("Rail marker");
     });
 
-    expect(container.textContent).toContain("Virginia Tech");
-    expect(container.textContent).not.toContain("Gap");
+    expect(container.textContent).not.toContain("Gap marker");
     expect(fetch).toHaveBeenCalledTimes(1);
 
-    click(buttonNamed(container, "This school"));
-    expect(container.textContent).not.toContain("Virginia Tech");
-    expect(container.textContent).toContain("2 spots");
-
-    click(buttonNamed(container, "All spots"));
+    click(buttonNamed(container, "Rail marker"));
+    expect(container.textContent).toContain("Big stair");
     expect(container.textContent).toContain("Virginia Tech");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe(`?spot=${rail.id}`);
   });
 
   it("keeps this school’s spots when every spot fails to load", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "down" }, false)));
     const container = render(
-      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} />
+      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} startWithAllSpots />
     );
 
-    click(buttonNamed(container, "All spots"));
     await waitFor(() => {
       expect(container.textContent).toContain("All spots didn’t load.");
     });
-    expect(container.textContent).toContain("Ledge");
-    expect(buttonNamed(container, "All spots").getAttribute("aria-pressed")).toBe("false");
+    expect(container.textContent).toContain("Ledge marker");
 
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ spots: "nope" }));
     click(buttonNamed(container, "Retry"));
@@ -244,51 +231,21 @@ describe("CampusExplorer", () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ spots: [rail] }));
     click(buttonNamed(container, "Retry"));
     await waitFor(() => {
-      expect(container.textContent).toContain("Virginia Tech");
+      expect(container.textContent).toContain("Rail marker");
     });
     expect(container.textContent).not.toContain("All spots didn’t load.");
   });
 
-  it("closes a spot from another school when returning to this campus", async () => {
-    window.history.replaceState(null, "", `/school/${school.id}?spots=all`);
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ spots: [ledge, rail] })));
-    const container = render(
-      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} startWithAllSpots />
-    );
-
-    await waitFor(() => {
-      expect(container.textContent).toContain("This school");
-    });
-
-    const railButton = [...container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Rail")
-    );
-
-    if (!(railButton instanceof HTMLButtonElement)) {
-      throw new Error("Rail row missing.");
-    }
-
-    click(railButton);
-    expect(container.textContent).toContain("Big stair");
-    expect(container.textContent).toContain("Virginia Tech");
-    expect(window.location.search).toBe(`?spots=all&spot=${rail.id}`);
-
-    click(buttonNamed(container, "This school"));
-    expect(container.querySelector("article")).toBeNull();
-    expect(container.textContent).not.toContain("Big stair");
-    expect(window.location.search).toBe("?spots=all");
-    expect(container.textContent).toContain("Ledge");
-  });
-
-  it("shows an empty list when every campus has no spots", async () => {
+  it("shows an empty map when every campus has no spots", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ spots: [] })));
     const container = render(
       <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} startWithAllSpots />
     );
 
     await waitFor(() => {
-      expect(container.textContent).toContain("No spots yet.");
+      expect(container.textContent).not.toContain("Ledge marker");
     });
-    expect(container.textContent).toContain("0 spots");
+    expect(container.querySelector("[aria-label='Map of George Mason University']")).not.toBeNull();
+    expect(container.querySelector("article")).toBeNull();
   });
 });

@@ -5,10 +5,7 @@ import { getApiUrl } from '../lib/api';
 import { getClientStorage } from '../lib/clientStorage';
 import { isFreshTimestamp, USER_SPOTS_FRESH_MS } from '../lib/freshness';
 import { HOME_SPOTS_PAGE_SIZE } from '../lib/homeFeed';
-import {
-  boundsQueryString,
-  type MapViewportBounds,
-} from '../lib/mapSpotsBounds';
+import { type MapViewportBounds } from '../lib/mapSpotsBounds';
 import {
   boundsContainPoint,
   LAST_MAP_VIEWPORT_CACHE_KEY,
@@ -21,9 +18,11 @@ import {
 import {
   capNewest,
   parseSchoolFilter,
+  parseSpot,
   parseSpots,
   readPersistedRecord,
   SPOTS_CACHE_KEY,
+  spotHasFullDetails,
 } from '../lib/readCache';
 import { prepareSpotUploadImages } from '../lib/prepareUploadImage';
 import { buildImageOrder } from '../lib/spotMedia';
@@ -53,12 +52,17 @@ type SpotsState = {
   error: string | null;
   schoolId: string | null;
   spotsFetchedAt: string | null;
-  /** Last map viewport used for `fetchSpots`. Null until the first area search. */
+  /** Last map viewport used for pin fetches. Null when every pin is loaded. */
   mapBounds: MapViewportBounds | null;
   /** Persisted last few campus/viewport pin sets for offline map viewing. */
   cachedMapSpotsBySchool: CachedMapSpotsBySchool;
   /** True when current `spots` were restored from cache (not a live fetch). */
   spotsFromCache: boolean;
+  /**
+   * Spot opened from another screen. Kept on the map pin list until the
+   * destination viewport includes it, so a previous-area fetch cannot hide it.
+   */
+  focusedMapSpot: Spot | null;
   hasHydrated: boolean;
   sessionUserId: string | null;
   // The signed-in user's own spots (across all schools), for the profile page.
@@ -86,15 +90,16 @@ type SpotsState = {
     latitude?: number | null;
     longitude?: number | null;
   }) => boolean;
+  /** Keep a navigated-to spot on the map even if the current pins are another area. */
+  ensureMapSpot: (spot: Spot) => void;
+  clearFocusedMapSpot: () => void;
   fetchSpots: (
-    bounds: MapViewportBounds,
     accessToken?: string,
     options?: {
       cacheSchoolId?: string | null;
-      /** Unpadded camera viewport stored as `mapBounds` (query may be padded). */
-      displayBounds?: MapViewportBounds;
     }
   ) => Promise<void>;
+  fetchSpotDetails: (id: string, accessToken?: string) => Promise<Spot | null>;
   addSpot: (
     input: NewSpotInput,
     accessToken: string,
@@ -150,6 +155,8 @@ function withReportedSpot(ids: string[], spotId: string): string[] {
 
 // Reads stay short, while mutations get enough time for moderation and image upload.
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Full lean pin lists are large; give the map fetch more time than other GETs. */
+const MAP_SPOTS_TIMEOUT_MS = 30_000;
 const MUTATION_TIMEOUT_MS = SPOT_SUBMISSION_TIMEOUT_MS;
 const SAVE_TIMEOUT_ERROR = 'Saving this spot timed out. Please try again.';
 
@@ -158,6 +165,49 @@ const LOAD_FAILED_ERROR = 'Couldn’t load spots right now.';
 const LOAD_TIMEOUT_ERROR = 'Loading spots timed out. Please try again.';
 const MY_SPOTS_LOAD_FAILED_ERROR = 'Couldn’t load your spots right now.';
 const LIKED_SPOTS_LOAD_FAILED_ERROR = 'Couldn’t load liked spots right now.';
+
+function mergeSpotRecords(base: Spot, overlay: Spot): Spot {
+  if (spotHasFullDetails(base) && !spotHasFullDetails(overlay)) {
+    return {
+      ...base,
+      ...overlay,
+      description: base.description,
+      imageUris: base.imageUris.length > 0 ? base.imageUris : overlay.imageUris,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+      creatorUsername: base.creatorUsername,
+      creatorAvatarUrl: base.creatorAvatarUrl,
+      ...(base.creatorUserId !== undefined
+        ? { creatorUserId: base.creatorUserId }
+        : {}),
+      ...(base.likeCount !== undefined ? { likeCount: base.likeCount } : {}),
+      ...(base.commentCount !== undefined
+        ? { commentCount: base.commentCount }
+        : {}),
+      ...(typeof base.likedByUser === 'boolean'
+        ? { likedByUser: base.likedByUser }
+        : {}),
+      ...(base.creatorRank ? { creatorRank: base.creatorRank } : {}),
+    };
+  }
+
+  return { ...base, ...overlay };
+}
+
+function upsertSpot(spots: Spot[], spot: Spot): Spot[] {
+  const index = spots.findIndex((item) => item.id === spot.id);
+  if (index === -1) {
+    return [...spots, spot];
+  }
+
+  const next = spots.slice();
+  next[index] = mergeSpotRecords(spots[index], spot);
+  return next;
+}
+
+function withFocusedMapSpot(spots: Spot[], focused: Spot | null): Spot[] {
+  return focused ? upsertSpot(spots, focused) : spots;
+}
 
 let spotsRequestVersion = 0;
 let mySpotsRequestVersion = 0;
@@ -327,11 +377,12 @@ function wait(ms: number): Promise<void> {
 async function fetchGetWithRetry(
   input: string,
   init: RequestInit,
-  maxAttempts: number = MAX_GET_ATTEMPTS
+  maxAttempts: number = MAX_GET_ATTEMPTS,
+  timeoutMs: number = REQUEST_TIMEOUT_MS
 ): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const response = await fetchWithTimeout(input, init);
+      const response = await fetchWithTimeout(input, init, timeoutMs);
 
       // Retry only transient (5xx) responses; 4xx are the caller's problem.
       if (response.status >= 500 && attempt < maxAttempts) {
@@ -696,6 +747,7 @@ export const useSpotsStore = create<SpotsState>()(
   mapBounds: null,
   cachedMapSpotsBySchool: {},
   spotsFromCache: false,
+  focusedMapSpot: null,
   hasHydrated: false,
   sessionUserId: null,
   mySpots: [],
@@ -797,7 +849,7 @@ export const useSpotsStore = create<SpotsState>()(
     }
 
     set({
-      spots,
+      spots: withFocusedMapSpot(spots, state.focusedMapSpot),
       schoolId: schoolId ?? ALL_SPOTS_SCOPE,
       mapBounds: bounds ?? state.mapBounds,
       spotsFetchedAt: fetchedAt ?? state.spotsFetchedAt,
@@ -807,19 +859,29 @@ export const useSpotsStore = create<SpotsState>()(
     return true;
   },
 
+  ensureMapSpot: (spot) => {
+    set((state) => ({
+      focusedMapSpot:
+        state.focusedMapSpot?.id === spot.id
+          ? mergeSpotRecords(state.focusedMapSpot, spot)
+          : spot,
+      spots: upsertSpot(state.spots, spot),
+    }));
+  },
+
+  clearFocusedMapSpot: () => {
+    set({ focusedMapSpot: null });
+  },
+
   fetchSpots: async (
-    bounds: MapViewportBounds,
     accessToken?: string,
     options?: {
       cacheSchoolId?: string | null;
-      displayBounds?: MapViewportBounds;
     }
   ) => {
     const requestVersion = ++spotsRequestVersion;
     const mutationVersion = spotLikeMutationVersion;
-    const hasCache =
-      get().spotsFetchedAt !== null && get().mapBounds !== null;
-    const storedBounds = options?.displayBounds ?? bounds;
+    const hasCache = get().spotsFetchedAt !== null;
 
     if (requestVersion === spotsRequestVersion) {
       set({ loading: !hasCache, error: null });
@@ -827,20 +889,22 @@ export const useSpotsStore = create<SpotsState>()(
 
     try {
       const response = await fetchGetWithRetry(
-        getApiUrl(`/api/spots?${boundsQueryString(bounds)}`),
+        getApiUrl('/api/spots?fields=map'),
         {
           method: 'GET',
           headers: accessToken
             ? { Authorization: `Bearer ${accessToken}` }
             : undefined,
-        }
+        },
+        MAX_GET_ATTEMPTS,
+        MAP_SPOTS_TIMEOUT_MS
       );
 
       if (!response.ok) {
         throw new Error(await readErrorMessage(response));
       }
 
-      const data = (await response.json()) as { spots?: Spot[] };
+      const data = (await response.json()) as { spots?: unknown };
 
       if (
         requestVersion !== spotsRequestVersion ||
@@ -852,39 +916,26 @@ export const useSpotsStore = create<SpotsState>()(
         return;
       }
 
-      // Clip to the query box so a regressing API that returns the world
-      // list cannot paint every pin after Search this area.
-      const nextSpots = (data.spots ?? []).filter((spot) =>
-        boundsContainPoint(bounds, spot.latitude, spot.longitude)
-      );
+      const nextSpots = parseSpots(data.spots);
       const fetchedAt = new Date().toISOString();
-      const cacheSchoolId =
-        typeof options?.cacheSchoolId === 'string' &&
-        options.cacheSchoolId.length > 0
-          ? options.cacheSchoolId
-          : LAST_MAP_VIEWPORT_CACHE_KEY;
       const cacheEntry = {
         spots: nextSpots,
         fetchedAt,
-        bounds: storedBounds,
+        bounds: null,
       };
 
       // An empty result is a success, not an error (Req 9.5).
       set((state) => ({
-        spots: nextSpots,
+        spots: withFocusedMapSpot(nextSpots, state.focusedMapSpot),
         schoolId: ALL_SPOTS_SCOPE,
-        mapBounds: storedBounds,
+        mapBounds: null,
         spotsFetchedAt: fetchedAt,
         spotsFromCache: false,
         loading: false,
         error: null,
         cachedMapSpotsBySchool: upsertCachedMapSpotsBySchool(
-          upsertCachedMapSpotsBySchool(
-            state.cachedMapSpotsBySchool,
-            LAST_MAP_VIEWPORT_CACHE_KEY,
-            cacheEntry
-          ),
-          cacheSchoolId,
+          state.cachedMapSpotsBySchool,
+          LAST_MAP_VIEWPORT_CACHE_KEY,
           cacheEntry
         ),
       }));
@@ -901,13 +952,76 @@ export const useSpotsStore = create<SpotsState>()(
       }
 
       const state = get();
-      if (state.spots.length === 0) {
+      const viewportSpotCount = state.spots.filter(
+        (spot) => spot.id !== state.focusedMapSpot?.id
+      ).length;
+      if (viewportSpotCount === 0) {
         get().restoreCachedMapSpots({
           schoolId: options?.cacheSchoolId,
         });
       }
 
-      set({ loading: false, error: toFetchErrorMessage(error) });
+      set((current) => ({
+        spots: withFocusedMapSpot(current.spots, current.focusedMapSpot),
+        loading: false,
+        error: toFetchErrorMessage(error),
+      }));
+    }
+  },
+
+  fetchSpotDetails: async (id: string, accessToken?: string) => {
+    const existing =
+      get().spots.find((spot) => spot.id === id) ??
+      get().mySpots.find((spot) => spot.id === id) ??
+      get().likedSpots.find((spot) => spot.id === id) ??
+      get().recentSpots.find((spot) => spot.id === id) ??
+      null;
+    if (existing && spotHasFullDetails(existing)) {
+      return existing;
+    }
+
+    try {
+      const response = await fetchGetWithRetry(
+        getApiUrl(`/api/spots?id=${encodeURIComponent(id)}`),
+        {
+          method: 'GET',
+          headers: accessToken
+            ? { Authorization: `Bearer ${accessToken}` }
+            : undefined,
+        }
+      );
+
+      if (!response.ok) {
+        return existing;
+      }
+
+      const data = (await response.json()) as { spot?: unknown };
+      const spot = parseSpot(data.spot);
+      if (!spot) {
+        return existing;
+      }
+
+      const merge = (spots: Spot[]) =>
+        spots.map((item) =>
+          item.id === spot.id ? mergeSpotRecords(item, spot) : item
+        );
+
+      set((state) => ({
+        spots: state.spots.some((item) => item.id === spot.id)
+          ? merge(state.spots)
+          : state.spots,
+        focusedMapSpot:
+          state.focusedMapSpot?.id === spot.id
+            ? mergeSpotRecords(state.focusedMapSpot, spot)
+            : state.focusedMapSpot,
+        mySpots: merge(state.mySpots),
+        likedSpots: merge(state.likedSpots),
+        recentSpots: merge(state.recentSpots),
+      }));
+
+      return spot;
+    } catch {
+      return existing;
     }
   },
 
@@ -932,6 +1046,9 @@ export const useSpotsStore = create<SpotsState>()(
     }
     if (input.country) {
       form.append('country', input.country);
+    }
+    if (input.isoCountryCode) {
+      form.append('isoCountryCode', input.isoCountryCode);
     }
 
     for (const image of input.images) {
@@ -1528,6 +1645,7 @@ export const useSpotsStore = create<SpotsState>()(
       mapBounds: null,
       cachedMapSpotsBySchool: {},
       spotsFromCache: false,
+      focusedMapSpot: null,
       sessionUserId: null,
       mySpots: [],
       mySpotsOwnerId: null,
@@ -1578,6 +1696,7 @@ export const useSpotsStore = create<SpotsState>()(
           spotsFetchedAt: null,
           mapBounds: null,
           spotsFromCache: false,
+          focusedMapSpot: null,
           cachedMapSpotsBySchool,
           mySpots: parseSpots(persisted.mySpots),
           mySpotsOwnerId,

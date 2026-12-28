@@ -17,6 +17,7 @@ type CampusMapProps = {
   spots: CampusSpot[];
   selectedSpotId: string | null;
   onSelectSpot: (spotId: string) => void;
+  onMapClick?: () => void;
 };
 
 const STREET_PIN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path d="M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12z" fill="#E67A90" stroke="#2A2224" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.5" fill="#ffffff"/></svg>`;
@@ -26,6 +27,20 @@ function pinSvgForSpot(kind: CampusSpot["kind"]): string {
   return kind === "skatepark" ? SKATEPARK_PIN_SVG : STREET_PIN_SVG;
 }
 
+// MapLibre places markers by writing transform on this button, so selection
+// scale has to live on the inner icon.
+function applyPinSelection(button: HTMLButtonElement, selected: boolean) {
+  const icon = button.querySelector("svg");
+
+  if (icon instanceof SVGElement) {
+    icon.style.transformOrigin = "50% 100%";
+    icon.style.transform = selected ? "scale(1.12)" : "scale(1)";
+  }
+
+  button.style.zIndex = selected ? "2" : "1";
+  button.setAttribute("aria-pressed", selected ? "true" : "false");
+}
+
 export function CampusMap({
   schoolName,
   latitude,
@@ -33,21 +48,23 @@ export function CampusMap({
   spots,
   selectedSpotId,
   onSelectSpot,
+  onMapClick,
 }: CampusMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const pinsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const spotsRef = useRef(spots);
   const onSelectRef = useRef(onSelectSpot);
+  const onMapClickRef = useRef(onMapClick);
   const selectedSpotIdRef = useRef(selectedSpotId);
-  const flownKeyRef = useRef<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [mapEpoch, setMapEpoch] = useState(0);
 
-  spotsRef.current = spots;
-  onSelectRef.current = onSelectSpot;
-  selectedSpotIdRef.current = selectedSpotId;
+  useEffect(() => {
+    onSelectRef.current = onSelectSpot;
+    onMapClickRef.current = onMapClick;
+    selectedSpotIdRef.current = selectedSpotId;
+  }, [onMapClick, onSelectSpot, selectedSpotId]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -87,6 +104,10 @@ export function CampusMap({
         setFailed(false);
         map.resize();
         setMapEpoch((value) => value + 1);
+      });
+
+      map.on("click", () => {
+        onMapClickRef.current?.();
       });
 
       map.on("error", () => {
@@ -134,17 +155,18 @@ export function CampusMap({
       button.style.cursor = "pointer";
       button.style.width = "32px";
       button.style.height = "32px";
-      const selected = spot.id === selectedId;
-      button.style.transform = selected ? "scale(1.12)" : "scale(1)";
-      button.style.zIndex = selected ? "2" : "1";
-      button.setAttribute("aria-pressed", selected ? "true" : "false");
-      button.addEventListener("click", () => onSelectRef.current(spot.id));
+      applyPinSelection(button, spot.id === selectedId);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onSelectRef.current(spot.id);
+      });
       pins.set(spot.id, button);
       created.push(
         new Marker({ element: button, anchor: "bottom" })
           .setLngLat([spot.longitude, spot.latitude])
           .addTo(map)
       );
+      button.setAttribute("aria-label", spot.name);
     }
 
     pinsRef.current = pins;
@@ -159,49 +181,17 @@ export function CampusMap({
   }, [mapEpoch, spots]);
 
   useEffect(() => {
-    const map = mapRef.current;
-
-    if (!map || mapEpoch === 0) {
+    if (mapEpoch === 0) {
       return;
     }
 
     for (const [id, button] of pinsRef.current) {
-      const selected = id === selectedSpotId;
-      button.style.transform = selected ? "scale(1.12)" : "scale(1)";
-      button.style.zIndex = selected ? "2" : "1";
-      button.setAttribute("aria-pressed", selected ? "true" : "false");
+      applyPinSelection(button, id === selectedSpotId);
     }
-
-    const flightKey = `${mapEpoch}:${selectedSpotId ?? ""}`;
-
-    if (flownKeyRef.current === flightKey) {
-      return;
-    }
-
-    flownKeyRef.current = flightKey;
-    const spot = spotsRef.current.find((item) => item.id === selectedSpotId);
-    map.easeTo({
-      center: spot ? [spot.longitude, spot.latitude] : [longitude, latitude],
-      zoom: CAMPUS_MAP_ZOOM,
-    });
-  }, [latitude, longitude, mapEpoch, selectedSpotId]);
+  }, [mapEpoch, selectedSpotId]);
 
   return (
     <div className="campus-map relative h-full min-h-0 w-full">
-      <style>{`
-        .campus-map .maplibregl-ctrl-bottom-left,
-        .campus-map .maplibregl-ctrl-bottom-right {
-          top: 12px;
-          bottom: auto;
-        }
-        @media (min-width: 768px) {
-          .campus-map .maplibregl-ctrl-bottom-left,
-          .campus-map .maplibregl-ctrl-bottom-right {
-            top: auto;
-            bottom: 0;
-          }
-        }
-      `}</style>
       <div
         ref={containerRef}
         className="h-full w-full"

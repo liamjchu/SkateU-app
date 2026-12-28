@@ -47,11 +47,11 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
     metric: 'spots_count',
     threshold: 100,
   },
-  // Category B: State Exploration
+  // Category B: State & Country Exploration
   {
     key: 'out_of_state_drop',
     title: 'Out-of-State Drop',
-    description: 'Upload skate spots in 2 different states',
+    description: 'Upload skate spots in 2 different states/countries',
     category: 'state_exploration',
     xp: 75,
     metric: 'distinct_states',
@@ -60,7 +60,7 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
   {
     key: 'road_trip_scout',
     title: 'Road Trip Scout',
-    description: 'Upload skate spots in 4 different states',
+    description: 'Upload skate spots in 4 different states/countries',
     category: 'state_exploration',
     xp: 200,
     metric: 'distinct_states',
@@ -69,7 +69,7 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
   {
     key: 'regional_cartographer',
     title: 'Regional Cartographer',
-    description: 'Upload skate spots in 7 different states',
+    description: 'Upload skate spots in 7 different states/countries',
     category: 'state_exploration',
     xp: 400,
     metric: 'distinct_states',
@@ -78,7 +78,7 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
   {
     key: 'cross_country_tour',
     title: 'Cross-Country Tour',
-    description: 'Upload skate spots in 10 different states',
+    description: 'Upload skate spots in 10 different states/countries',
     category: 'state_exploration',
     xp: 750,
     metric: 'distinct_states',
@@ -161,7 +161,7 @@ export const ACHIEVEMENT_TOTAL_XP = ACHIEVEMENTS.reduce(
 export const ACHIEVEMENT_CATEGORY_LABELS: Record<AchievementCategory, string> =
   {
     spot_discovery: 'Spot Discovery',
-    state_exploration: 'State Exploration',
+    state_exploration: 'States & Countries',
     community: 'Community',
     streaks: 'Streaks',
   };
@@ -229,7 +229,7 @@ export function formatAchievementProgressLabel(
   );
   const unit =
     achievement.metric === 'distinct_states'
-      ? 'states'
+      ? 'states/countries'
       : achievement.metric === 'spots_count'
         ? 'spots'
         : achievement.metric === 'likes_given' ||

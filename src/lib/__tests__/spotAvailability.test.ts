@@ -60,4 +60,30 @@ describe('spot selection status', () => {
       })
     ).toBe('failed');
   });
+
+  it('waits while the map is still showing a previous viewport', () => {
+    expect(
+      getSpotSelectionStatus({
+        requestedSpotId: 'spot-b',
+        selectedSpot: undefined,
+        loading: false,
+        spotsFetchedAt: '2026-09-09T00:00:00.000Z',
+        error: null,
+        destinationLoaded: false,
+      })
+    ).toBe('loading');
+  });
+
+  it('is missing only after the destination area finished loading', () => {
+    expect(
+      getSpotSelectionStatus({
+        requestedSpotId: 'spot-b',
+        selectedSpot: undefined,
+        loading: false,
+        spotsFetchedAt: '2026-09-09T00:00:00.000Z',
+        error: null,
+        destinationLoaded: true,
+      })
+    ).toBe('missing');
+  });
 });

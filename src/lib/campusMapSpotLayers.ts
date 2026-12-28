@@ -1,20 +1,16 @@
 import { colors } from '../constants/colors';
-import {
-  PIN_OPACITY_DIMMED,
-  PIN_SCALE_DIMMED,
-} from './campusMapPins';
+import { PIN_OPACITY_DIMMED } from './campusMapPins';
 
 export const SPOTS_SOURCE_ID = 'spots';
-export const SPOT_CLUSTERS_LAYER_ID = 'spot-clusters';
-export const SPOT_CLUSTER_COUNT_LAYER_ID = 'spot-cluster-count';
 export const SPOT_PINS_LAYER_ID = 'spot-pins';
+export const SPOT_SKATEPARK_PINS_LAYER_ID = 'spot-skatepark-pins';
 export const STREET_PIN_IMAGE_ID = 'skateu-street-pin';
 export const SKATEPARK_PIN_IMAGE_ID = 'skateu-skatepark-pin';
 
-/** Keep clusters through the default campus zoom so dense pins stay cheap to pan. */
-export const SPOT_CLUSTER_MAX_ZOOM = 16;
-export const SPOT_CLUSTER_RADIUS = 56;
 export const SPOT_PIN_ICON_SIZE = 1;
+
+const PIN_PATH =
+  'M12 22s7-6.4 7-12a7 7 0 1 0-14 0c0 5.6 7 12 7 12z';
 
 type SpotLayerScriptOptions = {
   streetPinDataUri: string;
@@ -22,8 +18,10 @@ type SpotLayerScriptOptions = {
 };
 
 /**
- * WebView script: draw spots as MapLibre GeoJSON layers instead of one DOM
- * marker per pin. Hundreds of HTML markers make pan/zoom crawl in a WebView.
+ * WebView script: draw every spot as a MapLibre symbol layer. GPU icons stay
+ * cheap to pan, so hundreds of pins can sit on screen without DOM markers.
+ * Street and skatepark pins use separate layers and canvas-drawn icons so
+ * skateparks stay white even when SVG match styling is unreliable.
  */
 export function getCampusMapSpotLayersScript({
   streetPinDataUri,
@@ -32,32 +30,24 @@ export function getCampusMapSpotLayersScript({
   return `
         (function () {
           var SPOTS_SOURCE_ID = ${JSON.stringify(SPOTS_SOURCE_ID)};
-          var SPOT_CLUSTERS_LAYER_ID = ${JSON.stringify(SPOT_CLUSTERS_LAYER_ID)};
-          var SPOT_CLUSTER_COUNT_LAYER_ID = ${JSON.stringify(SPOT_CLUSTER_COUNT_LAYER_ID)};
           var SPOT_PINS_LAYER_ID = ${JSON.stringify(SPOT_PINS_LAYER_ID)};
+          var SPOT_SKATEPARK_PINS_LAYER_ID = ${JSON.stringify(SPOT_SKATEPARK_PINS_LAYER_ID)};
           var STREET_PIN_IMAGE_ID = ${JSON.stringify(STREET_PIN_IMAGE_ID)};
           var SKATEPARK_PIN_IMAGE_ID = ${JSON.stringify(SKATEPARK_PIN_IMAGE_ID)};
           var STREET_PIN_URI = ${JSON.stringify(streetPinDataUri)};
           var SKATEPARK_PIN_URI = ${JSON.stringify(skateparkPinDataUri)};
-          var CLUSTER_MAX_ZOOM = ${SPOT_CLUSTER_MAX_ZOOM};
-          var CLUSTER_RADIUS = ${SPOT_CLUSTER_RADIUS};
           var PIN_ICON_SIZE = ${SPOT_PIN_ICON_SIZE};
           var PIN_OPACITY_DIMMED = ${PIN_OPACITY_DIMMED};
-          var PIN_SCALE_DIMMED = ${PIN_SCALE_DIMMED};
-          var CLUSTER_COLOR = ${JSON.stringify(colors.accent)};
-          var CLUSTER_STROKE = ${JSON.stringify(colors.brand)};
-          var CLUSTER_TEXT = ${JSON.stringify(colors.brand)};
+          var PIN_PATH = ${JSON.stringify(PIN_PATH)};
+          var PIN_PINK = ${JSON.stringify(colors.accent)};
+          var PIN_WHITE = ${JSON.stringify(colors.white)};
+          var PIN_STROKE = ${JSON.stringify(colors.brand)};
 
           window.markers = window.markers || {};
           window._skateuSpotData = window._skateuSpotData || [];
           window._skateuSpotIndex = window._skateuSpotIndex || {};
-          var spotsLayerGeneration = 0;
           var selectedOverlay = null;
           var selectedOverlayId = null;
-
-          function emptyCollection() {
-            return { type: 'FeatureCollection', features: [] };
-          }
 
           function spotsToGeoJson(spotsData) {
             var features = [];
@@ -88,54 +78,65 @@ export function getCampusMapSpotLayersScript({
             return { type: 'FeatureCollection', features: features };
           }
 
-          function loadPinImage(imageId, uri, done) {
-            if (!window.map) {
-              done();
-              return;
+          function rasterizePinImage(kind) {
+            var canvas = document.createElement('canvas');
+            canvas.width = 100;
+            canvas.height = 100;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) return null;
+            ctx.clearRect(0, 0, 100, 100);
+            ctx.save();
+            ctx.scale(100 / 24, 100 / 24);
+            var fill = kind === 'skatepark' ? PIN_WHITE : PIN_PINK;
+            var center = kind === 'skatepark' ? PIN_PINK : PIN_WHITE;
+            if (typeof Path2D === 'function') {
+              var path = new Path2D(PIN_PATH);
+              ctx.fillStyle = fill;
+              ctx.fill(path);
+              ctx.lineJoin = 'round';
+              ctx.strokeStyle = PIN_STROKE;
+              ctx.lineWidth = 1.5;
+              ctx.stroke(path);
             }
-            if (window.map.hasImage && window.map.hasImage(imageId)) {
-              done();
-              return;
-            }
-            var img = new Image();
-            img.onload = function () {
-              try {
-                var canvas = document.createElement('canvas');
-                canvas.width = 100;
-                canvas.height = 100;
-                var ctx = canvas.getContext('2d');
-                if (ctx) {
-                  ctx.drawImage(img, 0, 0, 100, 100);
-                  if (!window.map.hasImage(imageId)) {
-                    window.map.addImage(imageId, ctx.getImageData(0, 0, 100, 100), {
-                      pixelRatio: 2,
-                    });
-                  }
-                }
-              } catch (_imageError) {}
-              done();
-            };
-            img.onerror = function () {
-              done();
-            };
-            img.src = uri;
+            ctx.beginPath();
+            ctx.arc(12, 10, 2.5, 0, Math.PI * 2);
+            ctx.fillStyle = center;
+            ctx.fill();
+            ctx.restore();
+            return ctx.getImageData(0, 0, 100, 100);
           }
 
-          function styleHasGlyphs() {
-            try {
-              var style = window.map && window.map.getStyle && window.map.getStyle();
-              return !!(style && style.glyphs);
-            } catch (_styleError) {
-              return false;
-            }
+          function addRasterPinImage(imageId, kind) {
+            if (!window.map) return;
+            if (window.map.hasImage && window.map.hasImage(imageId)) return;
+            var imageData = rasterizePinImage(kind);
+            if (!imageData) return;
+            window.map.addImage(imageId, imageData, { pixelRatio: 2 });
           }
 
-          function unclusteredPinFilter(selectedId) {
-            var filter = ['!', ['has', 'point_count']];
+          function ensurePinImages() {
+            addRasterPinImage(STREET_PIN_IMAGE_ID, 'street');
+            addRasterPinImage(SKATEPARK_PIN_IMAGE_ID, 'skatepark');
+          }
+
+          function pinIconSize() {
+            return [
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              7, PIN_ICON_SIZE * 0.42,
+              11, PIN_ICON_SIZE * 0.62,
+              14, PIN_ICON_SIZE * 0.82,
+              16, PIN_ICON_SIZE
+            ];
+          }
+
+          function kindFilter(kind, selectedId) {
+            var filter = ['==', ['to-string', ['get', 'kind']], kind];
             if (!selectedId) {
               return filter;
             }
-            return ['all', filter, ['!=', ['get', 'id'], selectedId]];
+            return ['all', filter, ['!=', ['to-string', ['get', 'id']], selectedId]];
           }
 
           function pinHtmlForKind(kind) {
@@ -214,44 +215,43 @@ export function getCampusMapSpotLayersScript({
             window.markers[spotId] = selectedOverlay;
           };
 
+          function eachPinLayer(callback) {
+            [SPOT_PINS_LAYER_ID, SPOT_SKATEPARK_PINS_LAYER_ID].forEach(function (layerId) {
+              if (window.map && window.map.getLayer(layerId)) {
+                callback(layerId);
+              }
+            });
+          }
+
           window.raiseSpotLayers = function () {
             if (!window.map || typeof window.map.moveLayer !== 'function') {
               return;
             }
-            [
-              SPOT_CLUSTERS_LAYER_ID,
-              SPOT_CLUSTER_COUNT_LAYER_ID,
-              SPOT_PINS_LAYER_ID,
-            ].forEach(function (layerId) {
-              if (window.map.getLayer(layerId)) {
-                window.map.moveLayer(layerId);
-              }
+            eachPinLayer(function (layerId) {
+              window.map.moveLayer(layerId);
             });
           };
 
           window.applySpotSelectionPaint = function (selectedId) {
-            if (!window.map || !window.map.getLayer(SPOT_PINS_LAYER_ID)) {
-              return;
-            }
-            window.map.setFilter(SPOT_PINS_LAYER_ID, unclusteredPinFilter(selectedId));
-            window.map.setPaintProperty(
-              SPOT_PINS_LAYER_ID,
-              'icon-opacity',
-              selectedId ? PIN_OPACITY_DIMMED : 1
-            );
-            window.map.setLayoutProperty(
-              SPOT_PINS_LAYER_ID,
-              'icon-size',
-              selectedId ? PIN_ICON_SIZE * PIN_SCALE_DIMMED : PIN_ICON_SIZE
-            );
+            if (!window.map) return;
+            eachPinLayer(function (layerId) {
+              var kind = layerId === SPOT_SKATEPARK_PINS_LAYER_ID ? 'skatepark' : 'street';
+              window.map.setFilter(layerId, kindFilter(kind, selectedId));
+              window.map.setPaintProperty(
+                layerId,
+                'icon-opacity',
+                selectedId ? PIN_OPACITY_DIMMED : 1
+              );
+              window.map.setLayoutProperty(
+                layerId,
+                'icon-size',
+                pinIconSize()
+              );
+            });
           };
 
-          function bindSpotClicks() {
-            if (!window.map || window._skateuSpotClicksBound) {
-              return;
-            }
-            window._skateuSpotClicksBound = true;
-            window.map.on('click', SPOT_PINS_LAYER_ID, function (event) {
+          function bindLayerClicks(layerId) {
+            window.map.on('click', layerId, function (event) {
               var feature = event.features && event.features[0];
               var spotId = feature && feature.properties && feature.properties.id;
               if (!spotId) return;
@@ -260,93 +260,29 @@ export function getCampusMapSpotLayersScript({
               }
               handleSpotActivate(String(spotId));
             });
-            window.map.on('click', SPOT_CLUSTERS_LAYER_ID, function (event) {
-              var feature = event.features && event.features[0];
-              if (!feature || !window.map.getSource(SPOTS_SOURCE_ID)) return;
-              var clusterId = feature.properties && feature.properties.cluster_id;
-              var coordinates = feature.geometry && feature.geometry.coordinates;
-              if (clusterId == null || !coordinates) return;
-              var source = window.map.getSource(SPOTS_SOURCE_ID);
-              var expand = source.getClusterExpansionZoom(clusterId);
-              var flyToCluster = function (zoom) {
-                window.map.easeTo({
-                  center: coordinates,
-                  zoom: zoom,
-                });
-              };
-              if (expand && typeof expand.then === 'function') {
-                expand.then(flyToCluster).catch(function () {});
-                return;
-              }
-              source.getClusterExpansionZoom(clusterId, function (error, zoom) {
-                if (!error && typeof zoom === 'number') {
-                  flyToCluster(zoom);
-                }
-              });
-            });
           }
 
-          function addSpotLayers() {
-            if (!window.map || window.map.getSource(SPOTS_SOURCE_ID)) {
+          function bindSpotClicks() {
+            if (!window.map || window._skateuSpotClicksBound) {
               return;
             }
-            window.map.addSource(SPOTS_SOURCE_ID, {
-              type: 'geojson',
-              data: spotsToGeoJson(window._skateuSpotData),
-              cluster: true,
-              clusterMaxZoom: CLUSTER_MAX_ZOOM,
-              clusterRadius: CLUSTER_RADIUS,
-            });
-            window.map.addLayer({
-              id: SPOT_CLUSTERS_LAYER_ID,
-              type: 'circle',
-              source: SPOTS_SOURCE_ID,
-              filter: ['has', 'point_count'],
-              paint: {
-                'circle-color': CLUSTER_COLOR,
-                'circle-radius': [
-                  'step',
-                  ['get', 'point_count'],
-                  16,
-                  10,
-                  20,
-                  25,
-                  24,
-                ],
-                'circle-stroke-width': 2,
-                'circle-stroke-color': CLUSTER_STROKE,
-              },
-            });
-            if (styleHasGlyphs()) {
-              window.map.addLayer({
-                id: SPOT_CLUSTER_COUNT_LAYER_ID,
-                type: 'symbol',
-                source: SPOTS_SOURCE_ID,
-                filter: ['has', 'point_count'],
-                layout: {
-                  'text-field': ['get', 'point_count_abbreviated'],
-                  'text-font': ['Noto Sans Bold'],
-                  'text-size': 12,
-                },
-                paint: {
-                  'text-color': CLUSTER_TEXT,
-                },
-              });
+            window._skateuSpotClicksBound = true;
+            bindLayerClicks(SPOT_PINS_LAYER_ID);
+            bindLayerClicks(SPOT_SKATEPARK_PINS_LAYER_ID);
+          }
+
+          function addKindLayer(layerId, imageId, kind) {
+            if (window.map.getLayer(layerId)) {
+              return;
             }
             window.map.addLayer({
-              id: SPOT_PINS_LAYER_ID,
+              id: layerId,
               type: 'symbol',
               source: SPOTS_SOURCE_ID,
-              filter: unclusteredPinFilter(window.selectedSpotId || null),
+              filter: kindFilter(kind, window.selectedSpotId || null),
               layout: {
-                'icon-image': [
-                  'match',
-                  ['get', 'kind'],
-                  'skatepark',
-                  SKATEPARK_PIN_IMAGE_ID,
-                  STREET_PIN_IMAGE_ID,
-                ],
-                'icon-size': PIN_ICON_SIZE,
+                'icon-image': imageId,
+                'icon-size': pinIconSize(),
                 'icon-anchor': 'bottom',
                 'icon-allow-overlap': true,
                 'icon-ignore-placement': true,
@@ -355,6 +291,25 @@ export function getCampusMapSpotLayersScript({
                 'icon-opacity': window.selectedSpotId ? PIN_OPACITY_DIMMED : 1,
               },
             });
+          }
+
+          function addSpotLayers() {
+            if (!window.map) {
+              return;
+            }
+            ensurePinImages();
+            if (!window.map.getSource(SPOTS_SOURCE_ID)) {
+              window.map.addSource(SPOTS_SOURCE_ID, {
+                type: 'geojson',
+                data: spotsToGeoJson(window._skateuSpotData),
+              });
+            }
+            addKindLayer(SPOT_PINS_LAYER_ID, STREET_PIN_IMAGE_ID, 'street');
+            addKindLayer(
+              SPOT_SKATEPARK_PINS_LAYER_ID,
+              SKATEPARK_PIN_IMAGE_ID,
+              'skatepark'
+            );
             bindSpotClicks();
             window.applySpotSelectionPaint(window.selectedSpotId || null);
             if (window.selectedSpotId) {
@@ -365,23 +320,13 @@ export function getCampusMapSpotLayersScript({
 
           window.ensureSpotLayers = function () {
             if (!window.map) return;
-            var generation = ++spotsLayerGeneration;
-            var pending = 2;
-            var finish = function () {
-              pending -= 1;
-              if (pending > 0 || generation !== spotsLayerGeneration) {
-                return;
+            try {
+              addSpotLayers();
+              var source = window.map.getSource(SPOTS_SOURCE_ID);
+              if (source && typeof source.setData === 'function') {
+                source.setData(spotsToGeoJson(window._skateuSpotData));
               }
-              try {
-                addSpotLayers();
-                var source = window.map.getSource(SPOTS_SOURCE_ID);
-                if (source && typeof source.setData === 'function') {
-                  source.setData(spotsToGeoJson(window._skateuSpotData));
-                }
-              } catch (_layerError) {}
-            };
-            loadPinImage(STREET_PIN_IMAGE_ID, STREET_PIN_URI, finish);
-            loadPinImage(SKATEPARK_PIN_IMAGE_ID, SKATEPARK_PIN_URI, finish);
+            } catch (_layerError) {}
             window.raiseSpotLayers();
           };
 
@@ -400,9 +345,25 @@ export function getCampusMapSpotLayersScript({
             }
           };
 
+          window.appendSpots = function (spotsData) {
+            var next = Array.isArray(spotsData) ? spotsData : [];
+            window._skateuSpotData = (window._skateuSpotData || []).concat(next);
+            window.renderSpots(window._skateuSpotData);
+          };
+
           if (window.map && typeof window.map.on === 'function') {
             window.map.on('style.load', function () {
+              window._skateuSpotClicksBound = false;
               window.ensureSpotLayers();
+            });
+            window.map.on('styleimagemissing', function (event) {
+              var imageId = event && event.id;
+              if (imageId === STREET_PIN_IMAGE_ID) {
+                addRasterPinImage(STREET_PIN_IMAGE_ID, 'street');
+              }
+              if (imageId === SKATEPARK_PIN_IMAGE_ID) {
+                addRasterPinImage(SKATEPARK_PIN_IMAGE_ID, 'skatepark');
+              }
             });
           }
           window.ensureSpotLayers();

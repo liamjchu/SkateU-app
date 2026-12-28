@@ -690,6 +690,7 @@ export default function AddSpotScreen() {
           city: place?.city || place?.label || null,
           state: place?.region || null,
           country: place?.country || null,
+          isoCountryCode: place?.isoCountryCode || null,
         };
         await addSpot(payload, accessToken, { signal });
         if (activeSubmissionSignalRef.current !== signal || signal.aborted) {

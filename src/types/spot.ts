@@ -66,6 +66,8 @@ export type NewSpotInput = {
   state?: string | null
   /** Country name from reverse geocode (non-US place labels). */
   country?: string | null
+  /** ISO 3166-1 alpha-2 country code from reverse geocode. */
+  isoCountryCode?: string | null
 }
 
 export type UpdateSpotInput = {

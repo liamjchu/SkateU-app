@@ -25,6 +25,7 @@ const mapMock = vi.hoisted(() => {
     remove: ReturnType<typeof vi.fn>;
     resize: ReturnType<typeof vi.fn>;
     easeTo: ReturnType<typeof vi.fn>;
+    clickHandler: (() => void) | null;
   }> = [];
   const markers: HTMLButtonElement[] = [];
   let mode: "ok" | "throw" | "error" = "ok";
@@ -33,6 +34,7 @@ const mapMock = vi.hoisted(() => {
     remove = vi.fn();
     resize = vi.fn();
     easeTo = vi.fn();
+    clickHandler: (() => void) | null = null;
     options: { style: string; center: [number, number]; zoom: number };
 
     constructor(options: { style: string; center: [number, number]; zoom: number }) {
@@ -52,6 +54,10 @@ const mapMock = vi.hoisted(() => {
       if (event === "error" && mode === "error") {
         callback();
       }
+
+      if (event === "click") {
+        this.clickHandler = callback;
+      }
     }
   }
 
@@ -68,6 +74,9 @@ const mapMock = vi.hoisted(() => {
     }
 
     addTo() {
+      // Match MapLibre: marker placement lives on the element transform.
+      this.element.style.transform = "translate(-50%, -100%) translate(120px, 80px)";
+      this.element.setAttribute("aria-label", "Map marker");
       return this;
     }
 
@@ -112,6 +121,7 @@ afterEach(cleanup);
 describe("CampusMap", () => {
   it("centers the campus and selects a pin", () => {
     const onSelectSpot = vi.fn();
+    const onMapClick = vi.fn();
     const container = render(
       <CampusMap
         schoolName="George Mason University"
@@ -120,6 +130,7 @@ describe("CampusMap", () => {
         spots={[spot]}
         selectedSpotId={spotId}
         onSelectSpot={onSelectSpot}
+        onMapClick={onMapClick}
       />
     );
     const map = mapMock.created[0];
@@ -132,10 +143,10 @@ describe("CampusMap", () => {
       zoom: CAMPUS_MAP_ZOOM,
     });
     expect(pin?.getAttribute("aria-pressed")).toBe("true");
-    expect(map?.easeTo).toHaveBeenCalledWith({
-      center: [spot.longitude, spot.latitude],
-      zoom: CAMPUS_MAP_ZOOM,
-    });
+    expect(pin?.getAttribute("aria-label")).toBe("Ledge");
+    expect(pin?.style.transform).toContain("translate");
+    expect(pin?.querySelector("svg")?.style.transform).toBe("scale(1.12)");
+    expect(map?.easeTo).not.toHaveBeenCalled();
 
     if (!pin) {
       throw new Error("Pin missing.");
@@ -143,6 +154,9 @@ describe("CampusMap", () => {
 
     click(pin);
     expect(onSelectSpot).toHaveBeenCalledWith(spotId);
+    expect(onMapClick).not.toHaveBeenCalled();
+    map?.clickHandler?.();
+    expect(onMapClick).toHaveBeenCalledTimes(1);
     cleanup();
     expect(map?.remove).toHaveBeenCalled();
   });
@@ -239,13 +253,21 @@ describe("CampusMap", () => {
     );
 
     expect(mapMock.created).toHaveLength(1);
-    expect(map?.easeTo).toHaveBeenCalledTimes(1);
-    expect(map?.easeTo).toHaveBeenCalledWith({
-      center: [other.longitude, other.latitude],
-      zoom: CAMPUS_MAP_ZOOM,
-    });
+    expect(map?.easeTo).not.toHaveBeenCalled();
     expect(mapMock.markers.find((pin) => pin.getAttribute("aria-label") === "Gap")?.getAttribute("aria-pressed")).toBe(
       "true"
     );
+
+    rerender(
+      <CampusMap
+        {...props}
+        spots={nextSpots}
+        selectedSpotId={null}
+      />
+    );
+
+    expect(mapMock.markers).toHaveLength(2);
+    expect(mapMock.markers.every((pin) => pin.style.transform.includes("translate"))).toBe(true);
+    expect(mapMock.markers.every((pin) => pin.querySelector("svg")?.style.transform === "scale(1)")).toBe(true);
   });
 });

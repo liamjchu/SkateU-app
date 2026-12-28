@@ -30,15 +30,24 @@ import {
   clampViewportToMaxSearch,
   isGlobeViewport,
   mapViewportBoundsFilter,
+  MAP_PIN_MAX_PAGES,
+  MAP_PIN_PAGE_SIZE,
   MAP_VIEWPORT_SPOTS_LIMIT,
   parseMapViewportBounds,
+  type MapViewportBounds,
 } from '../../lib/mapSpotsBounds';
 import {
   NEAREST_SCHOOL_MAX_METERS,
   schoolDistanceMeters,
 } from '../../lib/nearbySchools';
-import { formatSpotPlaceLabel } from '../../lib/spotPlace';
-import { parseClientUsStateCode } from '../../lib/usStateCode';
+import {
+  formatSpotPlaceLabel,
+  normalizeSpotCountryCode,
+} from '../../lib/spotPlace';
+import {
+  normalizeUsStateCode,
+  parseClientUsStateCode,
+} from '../../lib/usStateCode';
 import { fetchNearestSchool } from './schools+api';
 
 // --- Configuration & constants (mirrors schools+api.ts) ---------------------
@@ -52,6 +61,7 @@ export const DESCRIPTION_MAX = 1000;
 export const MAX_IMAGES = 3;
 /** @deprecated Prefer MAP_VIEWPORT_SPOTS_LIMIT with a bbox. Kept for tests/import sites. */
 export const MAP_SPOTS_LIMIT = MAP_VIEWPORT_SPOTS_LIMIT;
+export { MAP_PIN_PAGE_SIZE };
 /**
  * Installed builds still call `GET /api/spots` with no bbox and draw whatever
  * comes back. Keep returning a capped list so those binaries do not go blank.
@@ -74,6 +84,9 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
 // path through spot_contribution_awards (PGRST201).
 export const SPOT_SELECT_COLUMNS =
   'id,school_id,created_by_user_id,name,description,latitude,longitude,city,state,image_urls,kind,source,created_at,updated_at,likes_count,comments_count,schools(name,city,state),creator:profiles!spots_created_by_profile_fkey(username,avatar_url,xp_total)';
+/** Lean columns for map pins. Details load when a pin is opened. */
+export const MAP_PIN_SELECT_COLUMNS =
+  'id,school_id,name,latitude,longitude,city,state,kind,source,schools(name,city,state)';
 const RECENT_SPOT_SELECT_COLUMNS =
   'id,school_id,created_by_user_id,name,description,latitude,longitude,city,state,image_urls,kind,source,created_at,updated_at,likes_count,comments_count,schools!inner(name,city,state,type),creator:profiles!spots_created_by_profile_fkey(username,avatar_url,xp_total)';
 const VALID_SCHOOL_TYPES = ['k12_public', 'k12_private', 'higher_ed'] as const;
@@ -364,11 +377,14 @@ export async function finalizePendingSpotEdit(
         ''
       );
       let editState: string | null = null;
+      let editCountry: string | null = null;
       if (schoolId) {
         try {
-          editState = await fetchSchoolStateCode(config, schoolId);
+          const schoolPlace = await fetchSchoolPlace(config, schoolId);
+          editState = schoolPlace.state;
+          editCountry = schoolPlace.country;
         } catch (error) {
-          console.error('Resolving school state for spot edit failed:', error);
+          console.error('Resolving school place for spot edit failed:', error);
         }
       }
       await patchSpotFields(config, spotId, {
@@ -380,6 +396,7 @@ export async function finalizePendingSpotEdit(
         pending_edit: null,
         ...(schoolId ? { school_id: schoolId } : {}),
         ...(editState ? { state: editState } : {}),
+        ...(editCountry ? { country: editCountry } : {}),
       });
       const dropped = latest.imageUrls.filter(
         (url) => !payload.image_urls.includes(url)
@@ -534,6 +551,7 @@ export type DatabaseSpot = {
   longitude: number;
   city?: string | null;
   state?: string | null;
+  country?: string | null;
   image_urls: string[];
   kind?: string | null;
   source?: string | null;
@@ -560,6 +578,7 @@ export type DatabaseSpotInsert = {
   status: SpotModerationStatus;
   city?: string | null;
   state?: string | null;
+  country?: string | null;
 };
 
 /** Storage folder for pins with no campus. */
@@ -603,6 +622,52 @@ export function mapSpot(row: DatabaseSpot, likedByUser = false): Spot {
     likeCount: row.likes_count ?? 0,
     commentCount: row.comments_count ?? 0,
     likedByUser,
+  };
+}
+
+type DatabaseMapPin = {
+  id: string;
+  school_id: string | null;
+  name: string;
+  latitude: number;
+  longitude: number;
+  city?: string | null;
+  state?: string | null;
+  kind?: string | null;
+  source?: string | null;
+  schools: { name: string; city: string; state: string } | null;
+};
+
+/** Map-pin payload: enough to draw and label a marker, not the full sheet. */
+export function mapSpotPin(row: DatabaseMapPin): Spot {
+  const kind: SpotKind = parseSpotKind(row.kind);
+  const placeCity = typeof row.city === 'string' ? row.city.trim() : '';
+  const placeState = typeof row.state === 'string' ? row.state.trim() : '';
+  const city = row.schools?.city ?? placeCity;
+  const state = row.schools?.state ?? placeState;
+  const placeLabel = formatSpotPlaceLabel({
+    city: placeCity || city,
+    region: placeState || state,
+  });
+  const schoolName = row.schools?.name?.trim() || placeLabel || '';
+  return {
+    id: row.id,
+    name: row.name,
+    description: '',
+    latitude: row.latitude,
+    longitude: row.longitude,
+    imageUris: [],
+    city,
+    state,
+    kind,
+    source: row.source ?? null,
+    schoolName,
+    ...(row.school_id ? { schoolId: row.school_id } : {}),
+    creatorUserId: null,
+    creatorUsername: null,
+    creatorAvatarUrl: null,
+    createdAt: '',
+    updatedAt: '',
   };
 }
 
@@ -667,6 +732,8 @@ export type ValidatedPostBody = {
   state: string | null;
   /** Country name from client reverse geocode (display only when needed). */
   country: string | null;
+  /** ISO 3166-1 alpha-2 country code from client reverse geocode. */
+  isoCountryCode: string | null;
 };
 
 /**
@@ -733,6 +800,8 @@ export function validatePostBody(
   const city = cityRaw.length > 0 ? cityRaw : null;
   const countryRaw = (fields.country ?? '').trim().slice(0, 80);
   const country = countryRaw.length > 0 ? countryRaw : null;
+  const isoCountryRaw = (fields.isoCountryCode ?? '').trim().slice(0, 8);
+  const isoCountryCode = isoCountryRaw.length > 0 ? isoCountryRaw : null;
   const stateCode = parseClientUsStateCode(fields.state);
   const stateRaw = (fields.state ?? '').trim().slice(0, 80);
   const state = stateCode ?? (stateRaw.length > 0 ? stateRaw : null);
@@ -748,6 +817,7 @@ export function validatePostBody(
       city,
       state,
       country,
+      isoCountryCode,
     },
   };
 }
@@ -760,10 +830,18 @@ export function buildInsertRecord(
   body: Omit<ValidatedPostBody, 'schoolId'> & { schoolId: string | null },
   verifiedUserId: string,
   imageUrls: string[],
-  resolvedState?: string | null
+  resolvedState?: string | null,
+  resolvedCountry?: string | null
 ): DatabaseSpotInsert {
   const state = resolvedState ?? body.state ?? null;
   const city = body.city?.trim() || null;
+  const country =
+    resolvedCountry ??
+    normalizeSpotCountryCode({
+      country: body.country,
+      isoCountryCode: body.isoCountryCode,
+      state,
+    });
   return {
     school_id: body.schoolId,
     created_by_user_id: verifiedUserId,
@@ -775,6 +853,7 @@ export function buildInsertRecord(
     status: PENDING_SPOT_STATUS,
     ...(city ? { city } : {}),
     ...(state ? { state } : {}),
+    ...(country ? { country } : {}),
   };
 }
 
@@ -1454,6 +1533,11 @@ export async function GET(request: Request): Promise<Response> {
     return getCreatorSpots(request, config, creatorUserIdParam);
   }
 
+  const spotIdParam = url.searchParams.get('id');
+  if (spotIdParam !== null && spotIdParam.length > 0) {
+    return getSpotById(request, config, spotIdParam);
+  }
+
   // Viewport clients send a bbox. Older builds call this with no bbox and
   // expect the capped global list (schoolId is ignored either way).
   // A present-but-unusable bbox must not fall through to that global list.
@@ -1470,8 +1554,17 @@ export async function GET(request: Request): Promise<Response> {
     ? clampViewportToMaxSearch(parsedBounds)
     : null;
 
+  const mapPins = url.searchParams.get('fields') === 'map';
+
   try {
     const viewer = await resolveViewerAndBlocks(request, config);
+    if (mapPins) {
+      const rows = await fetchMapPins(config, bounds, viewer.blockedIds);
+      return Response.json({
+        spots: rows.map((row) => mapSpotPin(row)),
+      });
+    }
+
     const query = new URL(`${config.url}/rest/v1/spots`);
     query.searchParams.set('select', SPOT_SELECT_COLUMNS);
     query.searchParams.set('order', 'created_at.asc');
@@ -1505,6 +1598,146 @@ export async function GET(request: Request): Promise<Response> {
     console.error('Loading spots failed:', error);
     return Response.json(
       { error: 'Couldn’t load spots right now.' },
+      { status: 500 }
+    );
+  }
+}
+
+function mapPinQuery(
+  config: SupabaseConfig,
+  bounds: MapViewportBounds | null,
+  blockedIds: string[],
+  page: number
+): URL {
+  const query = new URL(`${config.url}/rest/v1/spots`);
+  query.searchParams.set('select', MAP_PIN_SELECT_COLUMNS);
+  query.searchParams.set('order', 'created_at.asc,id.asc');
+  query.searchParams.set('limit', String(MAP_PIN_PAGE_SIZE));
+  query.searchParams.set('offset', String(page * MAP_PIN_PAGE_SIZE));
+  if (bounds) {
+    query.searchParams.set('and', mapViewportBoundsFilter(bounds));
+  }
+  applyVisibleSpotFilter(query);
+  applyBlockedUserFilter(query, 'created_by_user_id', blockedIds);
+  return query;
+}
+
+function parseContentRangeTotal(header: string | null): number | null {
+  if (!header) {
+    return null;
+  }
+  const total = header.split('/')[1];
+  if (!total || total === '*') {
+    return null;
+  }
+  const value = Number(total);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+async function fetchMapPinPage(
+  config: SupabaseConfig,
+  bounds: MapViewportBounds | null,
+  blockedIds: string[],
+  page: number,
+  withCount: boolean
+): Promise<{ rows: DatabaseMapPin[]; total: number | null }> {
+  const response = await fetch(mapPinQuery(config, bounds, blockedIds, page).toString(), {
+    headers: {
+      apikey: config.apiKey,
+      Authorization: `Bearer ${config.apiKey}`,
+      ...(withCount ? { Prefer: 'count=exact' } : {}),
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(await response.text());
+  }
+
+  return {
+    rows: (await response.json()) as DatabaseMapPin[],
+    total: withCount ? parseContentRangeTotal(response.headers.get('content-range')) : null,
+  };
+}
+
+async function fetchMapPins(
+  config: SupabaseConfig,
+  bounds: MapViewportBounds | null,
+  blockedIds: string[]
+): Promise<DatabaseMapPin[]> {
+  const first = await fetchMapPinPage(config, bounds, blockedIds, 0, true);
+  if (first.rows.length < MAP_PIN_PAGE_SIZE) {
+    return first.rows;
+  }
+
+  const pageCount = Math.min(
+    MAP_PIN_MAX_PAGES,
+    first.total != null
+      ? Math.max(1, Math.ceil(first.total / MAP_PIN_PAGE_SIZE))
+      : MAP_PIN_MAX_PAGES
+  );
+
+  if (first.total != null) {
+    const rest = await Promise.all(
+      Array.from({ length: pageCount - 1 }, (_, index) =>
+        fetchMapPinPage(config, bounds, blockedIds, index + 1, false)
+      )
+    );
+    return first.rows.concat(...rest.map((page) => page.rows));
+  }
+
+  const rows = [...first.rows];
+  for (let page = 1; page < pageCount; page += 1) {
+    const next = await fetchMapPinPage(config, bounds, blockedIds, page, false);
+    rows.push(...next.rows);
+    if (next.rows.length < MAP_PIN_PAGE_SIZE) {
+      break;
+    }
+  }
+  return rows;
+}
+
+async function getSpotById(
+  request: Request,
+  config: SupabaseConfig,
+  spotIdParam: string
+): Promise<Response> {
+  const idValidation = validateSpotId(spotIdParam);
+  if (!idValidation.ok) {
+    return Response.json({ error: idValidation.message }, { status: 400 });
+  }
+
+  try {
+    const viewer = await resolveViewerAndBlocks(request, config);
+    const query = new URL(`${config.url}/rest/v1/spots`);
+    query.searchParams.set('id', `eq.${idValidation.value}`);
+    query.searchParams.set('select', SPOT_SELECT_COLUMNS);
+    query.searchParams.set('limit', '1');
+    applyVisibleSpotFilter(query);
+    applyBlockedUserFilter(query, 'created_by_user_id', viewer.blockedIds);
+
+    const response = await fetch(query.toString(), {
+      headers: {
+        apikey: config.apiKey,
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(await response.text());
+    }
+
+    const rows = (await response.json()) as DatabaseSpot[];
+    const row = rows[0];
+    if (!row) {
+      return Response.json({ error: 'That spot no longer exists.' }, { status: 404 });
+    }
+
+    const [spot] = await mapSpotsForUser(config, [row], viewer.userId);
+    return Response.json({ spot });
+  } catch (error) {
+    console.error('Loading spot failed:', error);
+    return Response.json(
+      { error: 'Couldn’t load this spot right now.' },
       { status: 500 }
     );
   }
@@ -1770,13 +2003,28 @@ async function fetchSchoolCoordinates(
   return { lat: latitude, lng: longitude };
 }
 
-async function fetchSchoolStateCode(
+function normalizeSchoolState(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  return (
+    parseClientUsStateCode(trimmed) ??
+    normalizeUsStateCode(trimmed) ??
+    trimmed.slice(0, 80)
+  );
+}
+
+async function fetchSchoolPlace(
   config: SupabaseConfig,
   schoolId: string
-): Promise<string | null> {
+): Promise<{ state: string | null; country: string | null }> {
   const query = new URL(`${config.url}/rest/v1/schools`);
   query.searchParams.set('id', `eq.${schoolId}`);
-  query.searchParams.set('select', 'state');
+  query.searchParams.set('select', 'state,country');
   query.searchParams.set('limit', '1');
 
   const response = await fetch(query.toString(), {
@@ -1791,8 +2039,17 @@ async function fetchSchoolStateCode(
     throw new Error(await response.text());
   }
 
-  const rows = (await response.json()) as Array<{ state?: string | null }>;
-  return parseClientUsStateCode(rows[0]?.state ?? null);
+  const rows = (await response.json()) as Array<{
+    state?: string | null;
+    country?: string | null;
+  }>;
+  return {
+    state: normalizeSchoolState(rows[0]?.state ?? null),
+    country: normalizeSpotCountryCode({
+      country: rows[0]?.country ?? null,
+      isoCountryCode: rows[0]?.country ?? null,
+    }),
+  };
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -1840,6 +2097,7 @@ export async function POST(request: Request): Promise<Response> {
     city: readTextField(form, 'city'),
     state: readTextField(form, 'state'),
     country: readTextField(form, 'country'),
+    isoCountryCode: readTextField(form, 'isoCountryCode'),
   });
   if (!bodyValidation.ok) {
     return Response.json({ error: bodyValidation.message }, { status: 400 });
@@ -1912,11 +2170,22 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     let resolvedState = placeState;
-    if (!resolvedState && schoolId) {
+    let resolvedCountry = normalizeSpotCountryCode({
+      country: bodyValidation.value.country,
+      isoCountryCode: bodyValidation.value.isoCountryCode,
+      state: placeState,
+    });
+    if (schoolId) {
       try {
-        resolvedState = await fetchSchoolStateCode(config, schoolId);
+        const schoolPlace = await fetchSchoolPlace(config, schoolId);
+        if (!resolvedState) {
+          resolvedState = schoolPlace.state;
+        }
+        if (schoolPlace.country) {
+          resolvedCountry = schoolPlace.country;
+        }
       } catch (error) {
-        console.error('Resolving school state for spot failed:', error);
+        console.error('Resolving school place for spot failed:', error);
       }
     }
 
@@ -1929,7 +2198,8 @@ export async function POST(request: Request): Promise<Response> {
       },
       auth.userId,
       imageUrls,
-      resolvedState
+      resolvedState,
+      resolvedCountry
     );
     const insertUrl = new URL(`${config.url}/rest/v1/spots`);
     insertUrl.searchParams.set('select', SPOT_SELECT_COLUMNS);

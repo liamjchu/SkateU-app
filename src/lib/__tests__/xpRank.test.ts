@@ -2,6 +2,7 @@ import {
   XP_PER_APPROVED_SPOT,
   XP_PER_COMMENT_RECEIVED,
   XP_PER_LIKE_RECEIVED,
+  XP_PER_REWARDED_AD,
   XP_RANK_LABELS,
   avatarOuterSize,
   clampXp,
@@ -90,6 +91,7 @@ describe('xpRank', () => {
     expect(XP_PER_APPROVED_SPOT).toBe(10);
     expect(XP_PER_LIKE_RECEIVED).toBe(5);
     expect(XP_PER_COMMENT_RECEIVED).toBe(1);
+    expect(XP_PER_REWARDED_AD).toBe(10);
     expect(avatarOuterSize(16)).toBeGreaterThan(16);
   });
 
@@ -97,13 +99,13 @@ describe('xpRank', () => {
     expect(parseXpEventReason('rewarded_ad')).toBe('rewarded_ad');
     expect(
       formatXpEventLine({
-        delta: 5,
+        delta: 10,
         reason: 'rewarded_ad',
         spotName: null,
       })
-    ).toBe('+5 · Watched ad');
-    expect(formatXpGainToast(5, 'rewarded_ad')).toEqual({
-      title: '+5 XP',
+    ).toBe('+10 · Watched ad');
+    expect(formatXpGainToast(10, 'rewarded_ad')).toEqual({
+      title: '+10 XP',
       message: 'Thanks for watching',
     });
   });

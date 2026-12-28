@@ -170,7 +170,8 @@ describe("campus data", () => {
     expect(spots[0]?.schoolName).toBe("George Mason University");
     expect(popularUrl).toContain("order=numspots.desc%2Cid.asc");
     expect(popularUrl).toContain("limit=1");
-    expect(spotsUrl).toContain("limit=5000");
+    expect(spotsUrl).toContain("limit=1000");
+    expect(spotsUrl).toContain("offset=0");
     expect(spotsUrl).toContain("status=in.%28active%2Cunder_review%29");
     expect(spotsUrl).not.toContain("school_id=");
   });
@@ -182,6 +183,16 @@ describe("campus data", () => {
 
     vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
     await expect(getSchool(schoolId)).resolves.toBeNull();
+  });
+
+  it("prefers the server Supabase URL over the public auth host", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://project.supabase.example.test");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://auth.skateu.app");
+    vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
+
+    await getPopularSchool();
+    const [url] = vi.mocked(fetch).mock.calls[0];
+    expect(String(url)).toContain("https://project.supabase.example.test/rest/v1/schools");
   });
 
   it("fails when the database is not configured or the response is bad", async () => {

@@ -8,7 +8,7 @@ import {
   claimRewardedAdXp,
   fetchRewardedAdDailyStatus,
 } from '../lib/rewardedAdXp';
-import { REWARDED_ADS_PER_DAY } from '../lib/xpRank';
+import { REWARDED_ADS_PER_DAY, XP_PER_REWARDED_AD } from '../lib/xpRank';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
 
@@ -245,7 +245,10 @@ export function useRewardedAd(): UseRewardedAdResult {
         earnedRewardRef.current = false;
 
         if (!didEarn) {
-          Alert.alert('Ad not finished', 'Watch the full ad to earn +5 XP.');
+          Alert.alert(
+            'Ad not finished',
+            `Watch the full ad to earn +${XP_PER_REWARDED_AD} XP.`
+          );
           if (adsRemainingRef.current > 0) {
             autoRetryCountRef.current = 0;
             reportedFailureThisCycleRef.current = false;

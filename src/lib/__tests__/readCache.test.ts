@@ -107,6 +107,20 @@ describe('readCache parsers', () => {
     );
     expect(parseSpots(null)).toEqual([]);
     expect(parseSpots([spot, { id: 1 }])).toHaveLength(1);
+    expect(
+      parseSpot({
+        id: 'pin-1',
+        name: 'Rail',
+        latitude: 41.8,
+        longitude: -71.4,
+        kind: 'street',
+      })
+    ).toMatchObject({
+      id: 'pin-1',
+      description: '',
+      createdAt: '',
+      imageUris: [],
+    });
   });
 
   it('parses persisted comments including replies and pagination fallbacks', () => {

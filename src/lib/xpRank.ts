@@ -15,7 +15,7 @@ export {
 export const XP_PER_APPROVED_SPOT = 10;
 export const XP_PER_LIKE_RECEIVED = 5;
 export const XP_PER_COMMENT_RECEIVED = 1;
-export const XP_PER_REWARDED_AD = 5;
+export const XP_PER_REWARDED_AD = 10;
 export const REWARDED_ADS_PER_DAY = 3;
 export const XP_PER_SKATEPARK_FIRST_PHOTO = 10;
 export const XP_PER_SKATEPARK_COMMENT = 2;

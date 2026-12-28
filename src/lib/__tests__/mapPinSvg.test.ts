@@ -11,5 +11,7 @@ describe('mapPinSvg', () => {
     expect(park).toContain(`fill="${colors.white}"`);
     expect(park).toContain(`fill="${colors.accent}"`);
     expect(pinDataUriForKind('skatepark')).toMatch(/^data:image\/svg\+xml/);
+    expect(street).toContain('width="100"');
+    expect(park).toContain('height="100"');
   });
 });

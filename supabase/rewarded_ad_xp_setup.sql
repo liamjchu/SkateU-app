@@ -1,5 +1,5 @@
 -- =============================================================================
--- SkateU — Rewarded AdMob XP (+5 each, max 3 per UTC day)
+-- SkateU — Rewarded AdMob XP (+10 each, max 3 per UTC day)
 -- Manual/re-runnable twin of migrations/20261210120000_rewarded_ad_xp.sql
 -- =============================================================================
 
@@ -79,7 +79,7 @@ as $$
       and public.spot_is_xp_eligible(s.status)
   ), 0)
   + coalesce((
-    select count(*)::int * 5
+    select count(*)::int * 10
     from public.rewarded_ad_claims rac
     where rac.user_id = target_user_id
   ), 0);
