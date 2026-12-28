@@ -1,4 +1,4 @@
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -20,7 +20,6 @@ import {
   useIsTabletLayout,
 } from '../hooks/useIsTabletLayout';
 import { getApiUrl } from '../lib/api';
-import { formatSchoolPlace } from '../lib/schoolPlace';
 import {
   getSchoolSearchCopy,
   MIN_SEARCH_LENGTH,
@@ -40,24 +39,16 @@ type SchoolsSearchResponse = {
 
 type MapExploreChromeProps = {
   topInset: number;
-  school: School | null;
-  isFavorite: boolean;
   savedSchoolIds: string[];
   onSelectSchool: (school: School) => void;
-  onToggleFavorite: () => void;
-  onDismissSchool: () => void;
   onToggleSaveResult: (school: School) => void;
   onSearchActiveChange?: (active: boolean) => void;
 };
 
 export default function MapExploreChrome({
   topInset,
-  school,
-  isFavorite,
   savedSchoolIds,
   onSelectSchool,
-  onToggleFavorite,
-  onDismissSchool,
   onToggleSaveResult,
   onSearchActiveChange,
 }: MapExploreChromeProps) {
@@ -314,54 +305,6 @@ export default function MapExploreChrome({
             onSelect={setActiveFilter}
             variant="compact"
           />
-        </View>
-      ) : null}
-
-      {school && !isSearchOpen ? (
-        <View className="mt-2 flex-row items-start rounded-3xl bg-field px-2 py-1.5">
-          <View className="min-w-0 flex-1 px-2 py-1">
-            <Text
-              numberOfLines={2}
-              className="font-outfit-bold text-sm text-ink"
-            >
-              {school.name}
-            </Text>
-            {school.city ? (
-              <Text
-                numberOfLines={2}
-                className="font-outfit-medium text-xs text-muted"
-              >
-                {formatSchoolPlace(school.city, school.state, school.country)}
-              </Text>
-            ) : null}
-          </View>
-          <FeedbackPressable
-            haptic="selection"
-            onPress={onToggleFavorite}
-            className="h-10 w-10 shrink-0 items-center justify-center rounded-full"
-            accessibilityRole="button"
-            accessibilityLabel={
-              isFavorite
-                ? 'Remove school from saved schools'
-                : 'Save this school'
-            }
-            accessibilityState={{ selected: isFavorite }}
-          >
-            <Ionicons
-              name={isFavorite ? 'bookmark' : 'bookmark-outline'}
-              size={18}
-              color={isFavorite ? colors.accent : colors.ink}
-            />
-          </FeedbackPressable>
-          <FeedbackPressable
-            haptic="light"
-            onPress={onDismissSchool}
-            className="h-10 w-10 shrink-0 items-center justify-center rounded-full"
-            accessibilityRole="button"
-            accessibilityLabel="Leave this campus"
-          >
-            <Feather name="x" size={18} color={colors.ink} />
-          </FeedbackPressable>
         </View>
       ) : null}
 

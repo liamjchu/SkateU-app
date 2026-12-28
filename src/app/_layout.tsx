@@ -33,6 +33,7 @@ import {
     legalGateRedirectPath,
 } from '../lib/legalAcceptance';
 import { shouldLeaveAuthEntryRoute } from '../lib/authNavigation';
+import { loadBundledMapLibreJs } from '../lib/mapLibreBundle';
 import { releaseNavigationLock } from '../lib/navigationGuard';
 import { toUserFacingError } from '../lib/userFacingError';
 import { useAuthNoticeStore } from '../store/authNoticeStore';
@@ -204,6 +205,9 @@ function RootLayout() {
       useCommentsStore.persist.rehydrate(),
       useXpFeedbackStore.persist.rehydrate(),
     ]);
+    void loadBundledMapLibreJs().catch(() => {
+      // Map screens fall back to the CDN loader if the bundle cannot be read.
+    });
   }, []);
 
   useEffect(() => {

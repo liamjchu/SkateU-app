@@ -46,11 +46,11 @@ describe('fontScale', () => {
 });
 
 describe('mapExploreChromeContentHeight', () => {
-  it('matches the default search + campus chip height at 1x', () => {
-    expect(mapExploreChromeContentHeight(1)).toBe(108);
+  it('matches the default search pill height at 1x', () => {
+    expect(mapExploreChromeContentHeight(1)).toBe(56);
   });
 
   it('grows when Dynamic Type is larger', () => {
-    expect(mapExploreChromeContentHeight(2)).toBeGreaterThan(108);
+    expect(mapExploreChromeContentHeight(2)).toBeGreaterThan(56);
   });
 });

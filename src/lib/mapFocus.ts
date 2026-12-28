@@ -105,8 +105,8 @@ export function resolveMapOpenFocus(input: {
 /** @deprecated Prefer NEAREST_SCHOOL_MAX_METERS from nearbySchools. */
 export const ADD_SPOT_NEAREST_SCHOOL_MAX_METERS = NEAREST_SCHOOL_MAX_METERS;
 
-/** Search pill plus campus chip below the safe area. Offsets banners and camera padding. */
-export const MAP_EXPLORE_CHROME_CONTENT_HEIGHT = 108;
+/** Search pill below the safe area. Offsets banners and camera padding. */
+export const MAP_EXPLORE_CHROME_CONTENT_HEIGHT = 56;
 
 export function mapExploreChromeContentHeight(fontScale = 1): number {
   const scale = Math.min(Math.max(fontScale, 1), 2.2);

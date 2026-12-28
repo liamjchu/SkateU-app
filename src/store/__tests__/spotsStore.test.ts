@@ -912,7 +912,7 @@ describe('spotsStore mutations and session', () => {
     expect(useSpotsStore.getState().sessionUserId).toBeNull();
   });
 
-  it('persists school map pin caches without restoring session spots on merge', () => {
+  it('restores the last full map pin list on merge so pins can paint immediately', () => {
     const merge = useSpotsStore.persist.getOptions().merge;
     expect(merge).toBeDefined();
     const persistedSpot = makeSpot({ id: 'cached', schoolId: 'school-1' });
@@ -947,9 +947,10 @@ describe('spotsStore mutations and session', () => {
       },
       useSpotsStore.getState()
     );
-    expect(campusCache.schoolId).toBeNull();
-    expect(campusCache.spots).toEqual([]);
-    expect(campusCache.spotsFetchedAt).toBeNull();
+    expect(campusCache.schoolId).toBe(ALL_SPOTS_SCOPE);
+    expect(campusCache.spots[0]?.id).toBe('cached');
+    expect(campusCache.spotsFetchedAt).toBe('2026-08-25T00:00:00.000Z');
+    expect(campusCache.spotsFromCache).toBe(true);
     // mapBounds stays null until a real campus focus restores or Search runs —
     // hydrating last-viewport bounds alone left Brown pins on the bootstrap map.
     expect(campusCache.mapBounds).toBeNull();

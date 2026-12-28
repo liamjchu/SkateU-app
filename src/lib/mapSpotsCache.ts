@@ -163,8 +163,8 @@ export function boundsContainPoint(
 }
 
 /**
- * Pick the best cached area for a focused school, optionally preferring a
- * cache whose bounds contain the school coordinates.
+ * Pick cached map pins. The map now loads every pin globally, so prefer the
+ * last full pin list over a leftover per-school cache.
  */
 export function pickCachedMapSpots(
   cache: CachedMapSpotsBySchool,
@@ -174,6 +174,11 @@ export function pickCachedMapSpots(
     longitude?: number | null;
   } = {}
 ): { key: string; entry: CachedMapSpotsEntry } | null {
+  const lastViewport = cache[LAST_MAP_VIEWPORT_CACHE_KEY];
+  if (lastViewport && lastViewport.spots.length > 0) {
+    return { key: LAST_MAP_VIEWPORT_CACHE_KEY, entry: lastViewport };
+  }
+
   const schoolId = options.schoolId;
   if (schoolId && cache[schoolId]) {
     return { key: schoolId, entry: cache[schoolId] };
@@ -193,13 +198,6 @@ export function pickCachedMapSpots(
     if (containing[0]) {
       return { key: containing[0][0], entry: containing[0][1] };
     }
-  }
-
-  if (cache[LAST_MAP_VIEWPORT_CACHE_KEY]) {
-    return {
-      key: LAST_MAP_VIEWPORT_CACHE_KEY,
-      entry: cache[LAST_MAP_VIEWPORT_CACHE_KEY],
-    };
   }
 
   const newest = Object.entries(cache).sort((a, b) =>

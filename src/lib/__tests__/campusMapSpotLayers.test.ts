@@ -27,6 +27,9 @@ describe('getCampusMapSpotLayersScript', () => {
     expect(script).toContain('setData');
     expect(script).toContain('icon-allow-overlap');
     expect(script).toContain('rasterizePinImage');
+    expect(script).toContain('shadowBlur');
+    expect(script).not.toContain('skateu-pin-shadow');
+    expect(script).not.toContain('ellipse');
     expect(script).toContain(JSON.stringify(colors.white));
     expect(script).toContain(JSON.stringify(colors.accent));
     expect(script).not.toContain('cluster: true');

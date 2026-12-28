@@ -1691,16 +1691,20 @@ export const useSpotsStore = create<SpotsState>()(
         const cachedMapSpotsBySchool = parseCachedMapSpotsBySchool(
           persisted.cachedMapSpotsBySchool
         );
+        const lastMapPins =
+          cachedMapSpotsBySchool[LAST_MAP_VIEWPORT_CACHE_KEY] ?? null;
+        const restoredMapPins = lastMapPins?.spots ?? [];
 
         return {
           ...currentState,
-          // Session pins start empty; map restores from cachedMapSpotsBySchool
-          // only after a real campus focus (not the Brown bootstrap center).
-          spots: [],
-          schoolId: null,
-          spotsFetchedAt: null,
+          // Restore the last full pin list immediately so the map can paint
+          // cached spots before the live fetch returns. Camera bounds stay
+          // unset so a stale viewport cannot pin the bootstrap map.
+          spots: restoredMapPins,
+          schoolId: restoredMapPins.length > 0 ? ALL_SPOTS_SCOPE : null,
+          spotsFetchedAt: lastMapPins?.fetchedAt ?? null,
           mapBounds: null,
-          spotsFromCache: false,
+          spotsFromCache: restoredMapPins.length > 0,
           focusedMapSpot: null,
           cachedMapSpotsBySchool,
           mySpots: parseSpots(persisted.mySpots),

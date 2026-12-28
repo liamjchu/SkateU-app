@@ -22,20 +22,18 @@ type CampusExplorerProps = {
   school: CampusSchool;
   spots: CampusSpot[];
   initialSpotId: string | null;
-  startWithAllSpots?: boolean;
 };
 
 export function CampusExplorer({
   school,
   spots,
   initialSpotId,
-  startWithAllSpots = false,
 }: CampusExplorerProps) {
   const [selectedSpotId, setSelectedSpotId] = useState(initialSpotId);
   const [allSpots, setAllSpots] = useState<CampusSpot[] | null>(null);
   const [allSpotsError, setAllSpotsError] = useState(false);
   const allSpotsRequest = useRef<Promise<CampusSpot[]> | null>(null);
-  const visibleSpots = startWithAllSpots && allSpots ? allSpots : spots;
+  const visibleSpots = allSpots ?? spots;
   const selectedSpot = visibleSpots.find((spot) => spot.id === selectedSpotId) ?? null;
   const selectSpot = useCallback((spotId: string) => {
     setSelectedSpotId(spotId);
@@ -64,12 +62,8 @@ export function CampusExplorer({
   }, []);
 
   useEffect(() => {
-    if (!startWithAllSpots) {
-      return;
-    }
-
     void loadAllSpots();
-  }, [loadAllSpots, startWithAllSpots]);
+  }, [loadAllSpots]);
 
   return (
     <div className="absolute inset-0">
@@ -101,11 +95,7 @@ export function CampusExplorer({
       {selectedSpot ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-4">
           <div className="pointer-events-auto w-full max-w-md rounded-2xl bg-field p-4 shadow-[0_8px_24px_rgba(42,34,36,0.16)]">
-            <SpotCard
-              spot={selectedSpot}
-              showSchoolName={startWithAllSpots}
-              onClose={clearSpot}
-            />
+            <SpotCard spot={selectedSpot} onClose={clearSpot} />
           </div>
         </div>
       ) : null}
@@ -115,11 +105,9 @@ export function CampusExplorer({
 
 function SpotCard({
   spot,
-  showSchoolName,
   onClose,
 }: {
   spot: CampusSpot;
-  showSchoolName: boolean;
   onClose: () => void;
 }) {
   const [photoFailed, setPhotoFailed] = useState(false);
@@ -131,7 +119,7 @@ function SpotCard({
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words text-lg font-bold text-ink">{spot.name}</h2>
-          {showSchoolName && spot.schoolName ? (
+          {spot.schoolName ? (
             <p className="mt-1 text-sm font-medium text-muted">{spot.schoolName}</p>
           ) : null}
         </div>

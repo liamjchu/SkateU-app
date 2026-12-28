@@ -7,13 +7,12 @@ import {
   formatPlace,
   isSchoolId,
   readSpotId,
-  showsAllSpots,
 } from "../../../lib/campus";
 import { getSchool, getSchoolSpots } from "../../../lib/campus-data";
 
 type SchoolPageProps = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ spot?: string | string[]; spots?: string | string[] }>;
+  searchParams: Promise<{ spot?: string | string[] }>;
 };
 
 export const dynamic = "force-dynamic";
@@ -68,7 +67,7 @@ export default async function SchoolPage({ params, searchParams }: SchoolPagePro
     return <CampusUnavailable />;
   }
 
-  const { spot, spots: spotsParam } = await searchParams;
+  const { spot } = await searchParams;
 
   return (
     <SiteShell variant="campus">
@@ -77,7 +76,6 @@ export default async function SchoolPage({ params, searchParams }: SchoolPagePro
           school={school}
           spots={spots}
           initialSpotId={readSpotId(spot)}
-          startWithAllSpots={showsAllSpots(spotsParam)}
         />
       </main>
     </SiteShell>

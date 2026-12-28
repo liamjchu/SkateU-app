@@ -54,9 +54,9 @@ function makeSpot(overrides: Partial<Spot> = {}): Spot {
 }
 
 describe('MAP_EXPLORE_CHROME_CONTENT_HEIGHT', () => {
-  it('leaves room for the search pill and campus chip', () => {
-    expect(MAP_EXPLORE_CHROME_CONTENT_HEIGHT).toBe(108);
-    expect(mapExploreChromeContentHeight(1)).toBe(108);
+  it('leaves room for the search pill', () => {
+    expect(MAP_EXPLORE_CHROME_CONTENT_HEIGHT).toBe(56);
+    expect(mapExploreChromeContentHeight(1)).toBe(56);
   });
 });
 

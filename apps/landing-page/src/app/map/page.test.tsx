@@ -48,10 +48,10 @@ describe("map page", () => {
     getPopularSchool.mockResolvedValue(school);
 
     await expect(MapPage()).rejects.toThrow(
-      "NEXT_REDIRECT:/school/11111111-1111-4111-8111-111111111111?spots=all"
+      "NEXT_REDIRECT:/school/11111111-1111-4111-8111-111111111111"
     );
     expect(redirect).toHaveBeenCalledWith(
-      "/school/11111111-1111-4111-8111-111111111111?spots=all"
+      "/school/11111111-1111-4111-8111-111111111111"
     );
   });
 

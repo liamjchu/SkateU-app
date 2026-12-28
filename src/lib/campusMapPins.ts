@@ -24,16 +24,6 @@ export const CAMPUS_MAP_PIN_CSS = `
         -webkit-user-select: none;
         user-select: none;
       }
-      .skateu-pin-shadow {
-        position: absolute;
-        left: 12px;
-        top: 9px;
-        width: 41px;
-        height: 41px;
-        pointer-events: none;
-        -webkit-touch-callout: none;
-        -webkit-user-drag: none;
-      }
       .skateu-pin-scale {
         display: block;
         width: 50px;
@@ -54,6 +44,8 @@ export const CAMPUS_MAP_PIN_CSS = `
         -webkit-user-drag: none;
         -webkit-user-select: none;
         user-select: none;
+        filter: drop-shadow(0px 1px 1.5px rgba(28, 23, 24, 0.45));
+        -webkit-filter: drop-shadow(0px 1px 1.5px rgba(28, 23, 24, 0.45));
       }
 `;
 

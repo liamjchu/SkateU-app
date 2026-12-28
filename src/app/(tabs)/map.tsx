@@ -138,7 +138,26 @@ const MAP_ATTRIBUTION_SHORT = {
 } as const;
 
 /** Bump when marker payload shape changes so iOS WebViews remount (Fast Refresh keeps stale DOM). */
-const MAP_MARKER_SCHEMA = 'gpu-kind-pins';
+const MAP_MARKER_SCHEMA = 'gpu-kind-pins-shadow';
+
+function toMapPinMarkers(
+  spots: { id: string; latitude: number; longitude: number; name: string; kind?: string }[]
+) {
+  return spots
+    .filter((spot) => typeof spot.id === 'string' && !spot.id.startsWith('draft:'))
+    .map(({ id, latitude, longitude, name, kind }) => ({
+      id,
+      latitude,
+      longitude,
+      name,
+      kind: kind === 'skatepark' ? 'skatepark' : 'street',
+    }));
+}
+
+function jsonForInlineScript(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
 const MAP_MARKER_CHUNK_SIZE = 400;
 
 export default function MapScreen() {
@@ -157,6 +176,8 @@ export default function MapScreen() {
   const userId = useAuthStore((state) => state.user?.id);
   const draftSpots = useDraftSpotsStore((state) => state.drafts);
   const spots = useSpotsStore((s) => s.spots);
+  const spotsRef = useRef(spots);
+  spotsRef.current = spots;
   const mySpots = useSpotsStore((s) => s.mySpots);
   const myLoading = useSpotsStore((s) => s.myLoading);
   const deleteSpot = useSpotsStore((s) => s.deleteSpot);
@@ -279,7 +300,6 @@ export default function MapScreen() {
   const setSchoolFocus = useMapFocusStore((state) => state.setSchoolFocus);
   const setCoordinateFocus = useMapFocusStore((state) => state.setCoordinateFocus);
   const applyRouteParams = useMapFocusStore((state) => state.applyRouteParams);
-  const dismissSchoolFocus = useMapFocusStore((state) => state.dismissSchool);
   const currentSchool = focusedSchool;
   const schoolId = currentSchool?.id;
   const validLat = Number.isFinite(focusLatitude)
@@ -308,9 +328,6 @@ export default function MapScreen() {
   const appliedFallbackFocusRef = useRef(false);
   const [gpsWaitExpired, setGpsWaitExpired] = useState(false);
   const openingAddSpotRef = useRef(false);
-  const isFavoriteSchool = currentSchool
-    ? favoriteSchoolIds.includes(currentSchool.id)
-    : false;
 
   useEffect(() => {
     const parsed = parseMapRouteFocus(
@@ -505,11 +522,10 @@ export default function MapScreen() {
   const htmlMapLayerRef = useRef<'default' | 'satellite'>(initialMapLayer);
   const mapPinSignature = useMemo(
     () =>
-      spots
-        .filter((spot) => typeof spot.id === 'string' && !spot.id.startsWith('draft:'))
+      toMapPinMarkers(spots)
         .map(
           (spot) =>
-            `${spot.id}:${spot.latitude}:${spot.longitude}:${spot.kind === 'skatepark' ? 'skatepark' : 'street'}:${spot.name}`
+            `${spot.id}:${spot.latitude}:${spot.longitude}:${spot.kind}:${spot.name}`
         )
         .join('|'),
     [spots]
@@ -707,6 +723,9 @@ export default function MapScreen() {
               ${exploreChromeHeight}
             );
           }
+          if (typeof window.renderSpots === 'function') {
+            window.renderSpots(${jsonForInlineScript(toMapPinMarkers(spotsRef.current))});
+          }
           if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
             window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'WEBVIEW_READY' }));
           }
@@ -726,7 +745,7 @@ export default function MapScreen() {
   </body>
   </html>
   `, mapLibreJs ?? '');
-  }, [exploreChromeHeight, initialSpotId, mapAttempt, mapLibreJs]);
+  }, [exploreChromeHeight, initialSpotId, mapAttempt, mapLibreJs, spotsHydrated]);
 
   const webViewSource = useMemo(
     () => ({ html, baseUrl: MAP_WEBVIEW_BASE_URL }),
@@ -737,22 +756,20 @@ export default function MapScreen() {
 
   const sendMarkers = useCallback((force = false) => {
     if (!webViewRef.current) return;
-    if (!force && mapPinSignature === lastMarkerJsonRef.current) {
+    const currentSpots = useSpotsStore.getState().spots;
+    const spotMarkers = toMapPinMarkers(currentSpots);
+    const signature = spotMarkers
+      .map(
+        (spot) =>
+          `${spot.id}:${spot.latitude}:${spot.longitude}:${spot.kind}:${spot.name}`
+      )
+      .join('|');
+    if (!force && signature === lastMarkerJsonRef.current) {
       return;
     }
 
-    // Drafts must never become map pins (including leftover draft: ids).
-    const spotMarkers = spots
-      .filter((spot) => typeof spot.id === 'string' && !spot.id.startsWith('draft:'))
-      .map(({ id, latitude, longitude, name, kind }) => ({
-        id,
-        latitude,
-        longitude,
-        name,
-        kind: kind === 'skatepark' ? 'skatepark' : 'street',
-      }));
     const markerJson = JSON.stringify(spotMarkers);
-    lastMarkerJsonRef.current = mapPinSignature;
+    lastMarkerJsonRef.current = signature;
     if (spotMarkers.length <= MAP_MARKER_CHUNK_SIZE) {
       webViewRef.current.injectJavaScript(
         `window.renderSpots(${markerJson}); true;`
@@ -776,7 +793,7 @@ export default function MapScreen() {
         `if (window.appendSpots) { window.appendSpots(${chunk}); } true;`
       );
     }
-  }, [mapPinSignature, spots]);
+  }, []);
 
   // Inject marker-only spot data into the map when spots change,
   // but only after the WebView has finished loading and signaled readiness.
@@ -968,7 +985,7 @@ export default function MapScreen() {
   }, [requestUserLocationPermission, userLocation, userLocationStatus]);
 
   useEffect(() => {
-    if (mapStatus !== 'loading') {
+    if (mapStatus !== 'loading' || mapLibreJs === null || !spotsHydrated) {
       return;
     }
 
@@ -979,7 +996,7 @@ export default function MapScreen() {
     }, 12_000);
 
     return () => clearTimeout(timeout);
-  }, [mapAttempt, mapStatus]);
+  }, [mapAttempt, mapLibreJs, mapStatus, spotsHydrated]);
 
   useEffect(() => {
     if (focusSpotId) {
@@ -1222,13 +1239,6 @@ export default function MapScreen() {
       });
     });
 
-  const handleFavoritePress = useCallback(() => {
-    if (!currentSchool) return;
-
-    upsertSchool(currentSchool);
-    toggleFavoriteSchool(currentSchool);
-  }, [currentSchool, toggleFavoriteSchool, upsertSchool]);
-
   const handleSelectExploreSchool = useCallback(
     (school: School) => {
       upsertSchool(school);
@@ -1237,19 +1247,6 @@ export default function MapScreen() {
     },
     [setSchoolFocus, upsertSchool]
   );
-
-  const handleDismissSchool = useCallback(() => {
-    dismissSchoolFocus();
-    appliedRouteKeyRef.current = '';
-    router.setParams({
-      schoolId: '',
-      schoolName: '',
-      schoolCity: '',
-      schoolState: '',
-      schoolNumSpots: '',
-      spotId: '',
-    });
-  }, [dismissSchoolFocus, router]);
 
   const resolveAddSpotSchool = useCallback(
     async (latitude: number, longitude: number): Promise<School | null> => {
@@ -1672,6 +1669,7 @@ export default function MapScreen() {
         sendMarkers(true);
         webViewRef.current?.injectJavaScript(`
           if (window.map && window.map.resize) { window.map.resize(); }
+          if (typeof window.ensureSpotLayers === 'function') { window.ensureSpotLayers(); }
           if (typeof window.sendCenter === 'function') { window.sendCenter(); }
           true;
         `);
@@ -1785,7 +1783,7 @@ export default function MapScreen() {
 
   return (
     <View className="flex-1 bg-brand">
-      {mapLibreJs === null ? null : (
+      {mapLibreJs === null || !spotsHydrated ? null : (
       <WebView
         accessibilityLabel={`${currentSchool ? `Campus map for ${currentSchool.name}` : 'Explore map'}. ${spots.length} skate ${spots.length === 1 ? 'spot' : 'spots'} available. Use the map or the accessible spot actions to select a spot.`}
         accessibilityActions={spotAccessibilityActions}
@@ -1834,12 +1832,8 @@ export default function MapScreen() {
       )}
       <MapExploreChrome
         topInset={insets.top}
-        school={currentSchool}
-        isFavorite={isFavoriteSchool}
         savedSchoolIds={favoriteSchoolIds}
         onSelectSchool={handleSelectExploreSchool}
-        onToggleFavorite={handleFavoritePress}
-        onDismissSchool={handleDismissSchool}
         onToggleSaveResult={(school) => {
           upsertSchool(school);
           toggleFavoriteSchool(school);
@@ -2104,18 +2098,14 @@ export default function MapScreen() {
             retryAccessibilityLabel="Retry loading map tiles"
           />
         </View>
-      ) : mapStatus === 'ready' &&
-        ((error && spots.length > 0 && spotsFetchedAt) ||
-          (spotsFromCache && spots.length > 0)) ? (
+      ) : mapStatus === 'ready' && error && spots.length > 0 ? (
         <View
           className="absolute left-4 right-4 z-40"
           style={{ top: mapStatusBannerTop }}
         >
           <StaleCacheBanner
             message={
-              spotsFromCache && !error
-                ? OFFLINE_MAP_SPOTS_MESSAGE
-                : STALE_SPOTS_MESSAGE
+              spotsFromCache ? OFFLINE_MAP_SPOTS_MESSAGE : STALE_SPOTS_MESSAGE
             }
             onRetry={retrySpots}
             retryAccessibilityLabel="Retry loading skate spots"
@@ -2149,7 +2139,7 @@ export default function MapScreen() {
             </FeedbackPressable>
           </View>
         </View>
-      ) : mapStatus === 'ready' && loading ? (
+      ) : mapStatus === 'ready' && spots.length === 0 && (loading || !spotsFetchedAt) ? (
         <View
           className="absolute left-0 right-0 z-40 items-center"
           style={{ top: mapStatusBannerTop }}

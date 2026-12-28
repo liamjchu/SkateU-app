@@ -20,7 +20,7 @@ export default async function MapPage() {
     return <MapUnavailable />;
   }
 
-  redirect(`/school/${school.id}?spots=all`);
+  redirect(`/school/${school.id}`);
 }
 
 function MapUnavailable() {

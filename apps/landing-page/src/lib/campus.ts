@@ -71,11 +71,6 @@ export function readSpotId(value: string | string[] | undefined): string | null 
   return raw;
 }
 
-export function showsAllSpots(value: string | string[] | undefined): boolean {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return raw === "all";
-}
-
 export function readClientSpots(value: unknown): CampusSpot[] {
   if (!Array.isArray(value)) {
     return [];

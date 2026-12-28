@@ -108,9 +108,17 @@ afterEach(() => {
 describe("CampusExplorer", () => {
   it("opens spot info from a pin and closes it", async () => {
     window.history.replaceState(null, "", `/school/${school.id}`);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ spots: [ledge, gap] }))
+    );
     const container = render(
       <CampusExplorer school={school} spots={[ledge, gap]} initialSpotId={null} />
     );
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith("/api/spots");
+    });
 
     expect(container.textContent).toContain("George Mason University");
     expect(container.textContent).not.toContain("This school");
@@ -156,6 +164,10 @@ describe("CampusExplorer", () => {
   });
 
   it("opens a shared spot and ignores an unknown one", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ spots: [ledge] }))
+    );
     const container = render(
       <CampusExplorer school={school} spots={[ledge]} initialSpotId={ledge.id} />
     );
@@ -172,6 +184,10 @@ describe("CampusExplorer", () => {
   });
 
   it("shows an empty campus as just the map", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ spots: [] }))
+    );
     const container = render(
       <CampusExplorer school={{ ...school, numSpots: 0 }} spots={[]} initialSpotId={null} />
     );
@@ -182,14 +198,14 @@ describe("CampusExplorer", () => {
     expect(container.textContent).not.toContain("All spots");
   });
 
-  it("loads every spot when the map opens in all-spots mode", async () => {
+  it("loads every spot on the map", async () => {
     let resolveSpots: (response: Response) => void = () => undefined;
     const pending = new Promise<Response>((resolve) => {
       resolveSpots = resolve;
     });
     vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending));
     const container = render(
-      <CampusExplorer school={school} spots={[ledge, gap]} initialSpotId={null} startWithAllSpots />
+      <CampusExplorer school={school} spots={[ledge, gap]} initialSpotId={null} />
     );
 
     expect(container.textContent).toContain("Ledge marker");
@@ -213,7 +229,7 @@ describe("CampusExplorer", () => {
   it("keeps this school’s spots when every spot fails to load", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "down" }, false)));
     const container = render(
-      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} startWithAllSpots />
+      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} />
     );
 
     await waitFor(() => {
@@ -239,7 +255,7 @@ describe("CampusExplorer", () => {
   it("shows an empty map when every campus has no spots", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ spots: [] })));
     const container = render(
-      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} startWithAllSpots />
+      <CampusExplorer school={school} spots={[ledge]} initialSpotId={null} />
     );
 
     await waitFor(() => {

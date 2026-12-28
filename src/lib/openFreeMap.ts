@@ -178,11 +178,19 @@ export function getCreateMapLibreMapScript({
 
         window.onMapReady = function (fn) {
           if (!window.map || typeof fn !== 'function') return;
-          if (window.map.loaded && window.map.loaded()) {
+          var ready = false;
+          var run = function () {
+            if (ready) return;
+            ready = true;
             fn();
+          };
+          // style.load is enough to add pin layers. map.load waits on tiles.
+          if (window.map.isStyleLoaded && window.map.isStyleLoaded()) {
+            run();
             return;
           }
-          window.map.once('load', fn);
+          window.map.once('style.load', run);
+          window.map.once('load', run);
         };
 
         window.ensureSatelliteOverlay = function () {

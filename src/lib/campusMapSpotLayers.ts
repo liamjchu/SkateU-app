@@ -81,11 +81,15 @@ export function getCampusMapSpotLayersScript({
           function rasterizePinImage(kind) {
             var canvas = document.createElement('canvas');
             canvas.width = 100;
-            canvas.height = 100;
+            canvas.height = 108;
             var ctx = canvas.getContext('2d');
             if (!ctx) return null;
-            ctx.clearRect(0, 0, 100, 100);
+            ctx.clearRect(0, 0, 100, 108);
             ctx.save();
+            ctx.shadowColor = 'rgba(28, 23, 24, 0.45)';
+            ctx.shadowBlur = 4;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 2;
             ctx.scale(100 / 24, 100 / 24);
             var fill = kind === 'skatepark' ? PIN_WHITE : PIN_PINK;
             var center = kind === 'skatepark' ? PIN_PINK : PIN_WHITE;
@@ -98,12 +102,15 @@ export function getCampusMapSpotLayersScript({
               ctx.lineWidth = 1.5;
               ctx.stroke(path);
             }
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
             ctx.beginPath();
             ctx.arc(12, 10, 2.5, 0, Math.PI * 2);
             ctx.fillStyle = center;
             ctx.fill();
             ctx.restore();
-            return ctx.getImageData(0, 0, 100, 100);
+            return ctx.getImageData(0, 0, 100, 108);
           }
 
           function addRasterPinImage(imageId, kind) {
@@ -141,7 +148,7 @@ export function getCampusMapSpotLayersScript({
 
           function pinHtmlForKind(kind) {
             var pinSvg = kind === 'skatepark' ? SKATEPARK_PIN_URI : STREET_PIN_URI;
-            return '<img class="skateu-pin-shadow" alt="" width="41" height="41" draggable="false" src="data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="41" height="41"><ellipse cx="20.5" cy="24" rx="14" ry="6" fill="rgba(0,0,0,0.28)"/></svg>') + '" /><span class="skateu-pin-scale"><img class="skateu-pin-img" alt="" width="50" height="50" draggable="false" src="' + pinSvg + '" /></span>';
+            return '<span class="skateu-pin-scale"><img class="skateu-pin-img" alt="" width="50" height="50" draggable="false" src="' + pinSvg + '" /></span>';
           }
 
           function postMarkerPress(spotId) {

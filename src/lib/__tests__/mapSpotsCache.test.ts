@@ -99,7 +99,7 @@ describe('mapSpotsCache helpers', () => {
     expect(seeded.map((spot) => spot.id).sort()).toEqual(['a', 'c']);
   });
 
-  it('picks school cache, then containing bounds, then last viewport', () => {
+  it('picks the last full pin list before leftover school or nearby caches', () => {
     const cache = {
       'school-1': {
         spots: [makeSpot({ id: 'campus' })],
@@ -124,12 +124,26 @@ describe('mapSpotsCache helpers', () => {
     };
 
     expect(pickCachedMapSpots(cache, { schoolId: 'school-1' })?.key).toBe(
-      'school-1'
+      LAST_MAP_VIEWPORT_CACHE_KEY
     );
     expect(
       pickCachedMapSpots(cache, { latitude: 40, longitude: -105 })?.key
-    ).toBe('elsewhere');
+    ).toBe(LAST_MAP_VIEWPORT_CACHE_KEY);
     expect(pickCachedMapSpots(cache, {})?.key).toBe(LAST_MAP_VIEWPORT_CACHE_KEY);
     expect(pickCachedMapSpots({}, {})).toBeNull();
+
+    const leftoverSchoolCache = {
+      'school-1': cache['school-1'],
+      elsewhere: cache.elsewhere,
+    };
+    expect(
+      pickCachedMapSpots(leftoverSchoolCache, { schoolId: 'school-1' })?.key
+    ).toBe('school-1');
+    expect(
+      pickCachedMapSpots(leftoverSchoolCache, {
+        latitude: 40,
+        longitude: -105,
+      })?.key
+    ).toBe('elsewhere');
   });
 });

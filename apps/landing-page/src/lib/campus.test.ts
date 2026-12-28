@@ -7,7 +7,6 @@ import {
   mapSpotRow,
   readClientSpots,
   readSpotId,
-  showsAllSpots,
   spotCountLabel,
 } from "./campus";
 
@@ -170,12 +169,7 @@ describe("campus helpers", () => {
     expect(mapSpotRow({ id: spotId, name: "Gap", status: "active", latitude: 1, longitude: 2, schools: null })?.schoolName).toBeNull();
   });
 
-  it("reads the all-spots payload and the spots query", () => {
-    expect(showsAllSpots("all")).toBe(true);
-    expect(showsAllSpots(["all"])).toBe(true);
-    expect(showsAllSpots(["school", "all"])).toBe(false);
-    expect(showsAllSpots(undefined)).toBe(false);
-
+  it("reads the all-spots payload", () => {
     expect(readClientSpots({ spots: [] })).toEqual([]);
     expect(
       readClientSpots([

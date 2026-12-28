@@ -1,6 +1,12 @@
 import { Image } from 'react-native';
 
 let bundledJsPromise: Promise<string> | null = null;
+let bundledJsCache: string | null = null;
+
+/** Last successfully loaded MapLibre source, or null if it is not ready yet. */
+export function getBundledMapLibreJsIfReady(): string | null {
+  return bundledJsCache;
+}
 
 function escapeInlineScript(source: string): string {
   return source.replace(/<\/script/gi, '<\\/script');
@@ -35,7 +41,9 @@ async function readBundledMapLibreJs(): Promise<string> {
     throw new Error('Bundled map library is invalid.');
   }
 
-  return escapeInlineScript(source);
+  const escaped = escapeInlineScript(source);
+  bundledJsCache = escaped;
+  return escaped;
 }
 
 /** MapLibre JS shipped with the app so pins can render without a CDN. */
@@ -52,4 +60,5 @@ export function loadBundledMapLibreJs(): Promise<string> {
 
 export function resetBundledMapLibreJsForTests(): void {
   bundledJsPromise = null;
+  bundledJsCache = null;
 }

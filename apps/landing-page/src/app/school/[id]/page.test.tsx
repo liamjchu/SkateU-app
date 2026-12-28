@@ -73,6 +73,7 @@ afterEach(() => {
   notFound.mockClear();
   getSchool.mockReset();
   getSchoolSpots.mockReset();
+  vi.unstubAllGlobals();
 });
 
 function pageProps(
@@ -114,6 +115,13 @@ describe("school page", () => {
   it("renders the campus and a shared spot", async () => {
     getSchool.mockResolvedValue(school);
     getSchoolSpots.mockResolvedValue([spot]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ spots: [spot] }),
+      })
+    );
     const container = render(await SchoolPage(pageProps(schoolId, [spotId])));
 
     expect(container.textContent).toContain("George Mason University");
@@ -154,7 +162,7 @@ describe("school page", () => {
     expect(spotFailure.textContent).toContain("This campus didn’t load.");
   });
 
-  it("opens every spot when the map link asks for them", async () => {
+  it("opens every spot and centers on the school", async () => {
     getSchool.mockResolvedValue(school);
     getSchoolSpots.mockResolvedValue([spot]);
     vi.stubGlobal(
@@ -180,17 +188,12 @@ describe("school page", () => {
       })
     );
 
-    const container = render(
-      await SchoolPage({
-        params: Promise.resolve({ id: schoolId }),
-        searchParams: Promise.resolve({ spots: ["all"] }),
-      })
-    );
+    const container = render(await SchoolPage(pageProps(schoolId)));
 
     await waitFor(() => {
       expect(container.textContent).toContain("Rail");
     });
-    expect(container.textContent).not.toContain("This school");
+    expect(container.textContent).toContain("George Mason University");
     expect(fetch).toHaveBeenCalledWith("/api/spots");
     vi.unstubAllGlobals();
   });
