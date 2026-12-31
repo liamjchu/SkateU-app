@@ -8,6 +8,7 @@ import {
   type NearbyOrigin,
 } from './nearbySchools';
 import { parseSchools } from './readCache';
+import type { UserSpotHotspot } from './userSpotHotspot';
 
 export const DEFAULT_MAP_CENTER = {
   latitude: 41.8268,
@@ -56,7 +57,7 @@ export function resolveMapOpenFocus(input: {
   userLatitude: number | null;
   userLongitude: number | null;
   locationStatus: MapOpenLocationStatus;
-  schoolsHydrated: boolean;
+  fallbackReady: boolean;
   gpsWaitExpired: boolean;
 }): MapOpenFocusDecision {
   const userLatitude = input.userLatitude;
@@ -88,18 +89,43 @@ export function resolveMapOpenFocus(input: {
     return { action: 'keep' };
   }
 
-  const waitingForGps =
-    !input.gpsWaitExpired &&
-    (input.locationStatus === 'idle' || input.locationStatus === 'requesting');
-  if (waitingForGps) {
-    return { action: 'wait' };
+  // Location is on: keep waiting for a fix instead of jumping to the hotspot.
+  if (
+    input.locationStatus === 'idle' ||
+    input.locationStatus === 'requesting'
+  ) {
+    if (!input.gpsWaitExpired) {
+      return { action: 'wait' };
+    }
   }
 
-  if (!input.schoolsHydrated) {
+  if (!input.fallbackReady) {
     return { action: 'wait' };
   }
 
   return { action: 'fallback' };
+}
+
+export async function fetchUserSpotHotspotClient(): Promise<UserSpotHotspot | null> {
+  const response = await fetch(getApiUrl('/api/spots?hotspot=1'));
+  if (!response.ok) {
+    return null;
+  }
+
+  const body = (await response.json()) as {
+    latitude?: unknown;
+    longitude?: unknown;
+    count?: unknown;
+  };
+  const latitude = typeof body.latitude === 'number' ? body.latitude : Number.NaN;
+  const longitude =
+    typeof body.longitude === 'number' ? body.longitude : Number.NaN;
+  const count = typeof body.count === 'number' ? body.count : 0;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || count <= 0) {
+    return null;
+  }
+
+  return { latitude, longitude, count };
 }
 
 /** @deprecated Prefer NEAREST_SCHOOL_MAX_METERS from nearbySchools. */

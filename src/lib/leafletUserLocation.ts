@@ -1,11 +1,24 @@
 export const CAMPUS_USER_LOCATION_ZOOM = 17;
 
+export const USER_LOCATION_DOT_CSS = `
+      .skateu-user-dot {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #1A73E8;
+        border: 3px solid #FFFFFF;
+        box-shadow: 0 0 0 1px rgba(26, 115, 232, 0.35);
+        pointer-events: none;
+      }
+`;
+
 export function getLeafletUserLocationScript(): string {
   return `
         (function () {
           var userLatLng = null;
           var userAccuracy = 0;
           var layersReady = false;
+          var userMarker = null;
 
           function emptyCollection() {
             return { type: 'FeatureCollection', features: [] };
@@ -21,27 +34,17 @@ export function getLeafletUserLocationScript(): string {
             return meters / metersPerPixel;
           }
 
-          function renderUserLocation() {
+          function renderAccuracyCircle() {
             if (!layersReady || !window.map || !window.map.getSource('user-location')) {
               return;
             }
-            if (!userLatLng) {
+            if (!userLatLng || userAccuracy <= 0) {
               window.map.getSource('user-location').setData(emptyCollection());
               return;
             }
-
-            var features = [
-              {
-                type: 'Feature',
-                properties: { kind: 'dot' },
-                geometry: {
-                  type: 'Point',
-                  coordinates: [userLatLng.lng, userLatLng.lat],
-                },
-              },
-            ];
-            if (userAccuracy > 0) {
-              features.unshift({
+            window.map.getSource('user-location').setData({
+              type: 'FeatureCollection',
+              features: [{
                 type: 'Feature',
                 properties: {
                   kind: 'accuracy',
@@ -51,55 +54,77 @@ export function getLeafletUserLocationScript(): string {
                   type: 'Point',
                   coordinates: [userLatLng.lng, userLatLng.lat],
                 },
-              });
-            }
-            window.map.getSource('user-location').setData({
-              type: 'FeatureCollection',
-              features: features,
+              }],
             });
           }
 
-          function setupUserLocationLayers() {
-            if (!window.map || window.map.getSource('user-location')) {
-              layersReady = !!window.map && !!window.map.getSource('user-location');
-              renderUserLocation();
+          function removeUserMarker() {
+            if (userMarker && typeof userMarker.remove === 'function') {
+              userMarker.remove();
+            }
+            userMarker = null;
+          }
+
+          function renderUserMarker() {
+            if (!window.map || typeof maplibregl === 'undefined') {
               return;
             }
-            window.map.addSource('user-location', {
-              type: 'geojson',
-              data: emptyCollection(),
-            });
-            window.map.addLayer({
-              id: 'user-accuracy',
-              type: 'circle',
-              source: 'user-location',
-              filter: ['==', ['get', 'kind'], 'accuracy'],
-              paint: {
-                'circle-radius': ['coalesce', ['get', 'radiusPx'], 0],
-                'circle-color': '#1A73E8',
-                'circle-opacity': 0.16,
-                'circle-stroke-width': 1,
-                'circle-stroke-color': '#1A73E8',
-                'circle-stroke-opacity': 0.35,
-              },
-            });
-            window.map.addLayer({
-              id: 'user-dot',
-              type: 'circle',
-              source: 'user-location',
-              filter: ['==', ['get', 'kind'], 'dot'],
-              paint: {
-                'circle-radius': 8,
-                'circle-color': '#1A73E8',
-                'circle-opacity': 1,
-                'circle-stroke-width': 3,
-                'circle-stroke-color': '#FFFFFF',
-              },
-            });
+            if (!userLatLng) {
+              removeUserMarker();
+              return;
+            }
+            if (userMarker && typeof userMarker.setLngLat === 'function') {
+              userMarker.setLngLat([userLatLng.lng, userLatLng.lat]);
+              return;
+            }
+            var el = document.createElement('div');
+            el.className = 'skateu-user-dot';
+            userMarker = new maplibregl.Marker({
+              element: el,
+              anchor: 'center',
+            })
+              .setLngLat([userLatLng.lng, userLatLng.lat])
+              .addTo(window.map);
+          }
+
+          function renderUserLocation() {
+            renderAccuracyCircle();
+            renderUserMarker();
+          }
+
+          function setupUserLocationLayers() {
+            if (!window.map) {
+              return;
+            }
+            if (!window.map.getSource('user-location')) {
+              window.map.addSource('user-location', {
+                type: 'geojson',
+                data: emptyCollection(),
+              });
+              window.map.addLayer({
+                id: 'user-accuracy',
+                type: 'circle',
+                source: 'user-location',
+                filter: ['==', ['get', 'kind'], 'accuracy'],
+                paint: {
+                  'circle-radius': ['coalesce', ['get', 'radiusPx'], 0],
+                  'circle-color': '#1A73E8',
+                  'circle-opacity': 0.16,
+                  'circle-stroke-width': 1,
+                  'circle-stroke-color': '#1A73E8',
+                  'circle-stroke-opacity': 0.35,
+                },
+              });
+              if (!window._skateuUserLocationZoomBound) {
+                window._skateuUserLocationZoomBound = true;
+                window.map.on('zoom', renderAccuracyCircle);
+              }
+            }
             layersReady = true;
-            window.map.on('zoom', renderUserLocation);
             renderUserLocation();
           }
+
+          window.setupUserLocationLayers = setupUserLocationLayers;
 
           window.setUserLocation = function (lat, lng, accuracy) {
             var nextLat = Number(lat);
@@ -108,7 +133,11 @@ export function getLeafletUserLocationScript(): string {
             userLatLng = { lat: nextLat, lng: nextLng };
             var radius = Number(accuracy);
             userAccuracy = isFinite(radius) && radius > 0 ? radius : 0;
-            renderUserLocation();
+            if (typeof window.setupUserLocationLayers === 'function') {
+              window.setupUserLocationLayers();
+            } else {
+              renderUserLocation();
+            }
           };
 
           window.clearUserLocation = function () {
@@ -164,7 +193,7 @@ export function buildSetUserLocationJavascript(
       ? accuracy
       : 0;
 
-  return `window.setUserLocation(${latitude},${longitude},${radius}); true;`;
+  return `if (window.setUserLocation) { window.setUserLocation(${latitude},${longitude},${radius}); } true;`;
 }
 
 export const CLEAR_USER_LOCATION_JAVASCRIPT =

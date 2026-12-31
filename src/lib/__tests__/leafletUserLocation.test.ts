@@ -9,13 +9,13 @@ import {
 describe('leafletUserLocation javascript helpers', () => {
   it('builds a finite setUserLocation call', () => {
     expect(buildSetUserLocationJavascript(41.82, -71.4, 12.5)).toBe(
-      'window.setUserLocation(41.82,-71.4,12.5); true;'
+      'if (window.setUserLocation) { window.setUserLocation(41.82,-71.4,12.5); } true;'
     );
   });
 
   it('uses a zero radius when accuracy is missing', () => {
     expect(buildSetUserLocationJavascript(41.82, -71.4, null)).toBe(
-      'window.setUserLocation(41.82,-71.4,0); true;'
+      'if (window.setUserLocation) { window.setUserLocation(41.82,-71.4,0); } true;'
     );
   });
 
@@ -44,6 +44,8 @@ describe('leafletUserLocation javascript helpers', () => {
     expect(script).toContain('window.goToUserLocation');
     expect(script).toContain('easeTo');
     expect(script).toContain('user-location');
+    expect(script).toContain('skateu-user-dot');
+    expect(script).toContain('window.setupUserLocationLayers');
     expect(script).toContain("window.map.on('style.load'");
     expect(CLEAR_USER_LOCATION_JAVASCRIPT).toContain('clearUserLocation');
   });

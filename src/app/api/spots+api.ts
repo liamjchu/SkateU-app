@@ -45,6 +45,10 @@ import {
   normalizeSpotCountryCode,
 } from '../../lib/spotPlace';
 import {
+  densestUserSpotHotspot,
+  type UserSpotPoint,
+} from '../../lib/userSpotHotspot';
+import {
   normalizeUsStateCode,
   parseClientUsStateCode,
 } from '../../lib/usStateCode';
@@ -1533,6 +1537,10 @@ export async function GET(request: Request): Promise<Response> {
     return getCreatorSpots(request, config, creatorUserIdParam);
   }
 
+  if (url.searchParams.get('hotspot') === '1') {
+    return getUserSpotHotspot(config);
+  }
+
   const spotIdParam = url.searchParams.get('id');
   if (spotIdParam !== null && spotIdParam.length > 0) {
     return getSpotById(request, config, spotIdParam);
@@ -1694,6 +1702,74 @@ async function fetchMapPins(
     }
   }
   return rows;
+}
+
+async function fetchUserGeneratedSpotPoints(
+  config: SupabaseConfig
+): Promise<UserSpotPoint[]> {
+  const points: UserSpotPoint[] = [];
+
+  for (let page = 0; page < 4; page += 1) {
+    const query = new URL(`${config.url}/rest/v1/spots`);
+    query.searchParams.set('select', 'latitude,longitude');
+    query.searchParams.set('kind', 'eq.street');
+    query.searchParams.set('order', 'created_at.asc,id.asc');
+    query.searchParams.set('limit', String(MAP_PIN_PAGE_SIZE));
+    query.searchParams.set('offset', String(page * MAP_PIN_PAGE_SIZE));
+    applyVisibleSpotFilter(query);
+
+    const response = await fetch(query.toString(), {
+      headers: {
+        apikey: config.apiKey,
+        Authorization: `Bearer ${config.apiKey}`,
+      },
+    });
+    if (!response.ok) {
+      throw new Error(await response.text());
+    }
+
+    const rows = (await response.json()) as Array<{
+      latitude?: unknown;
+      longitude?: unknown;
+    }>;
+    for (const row of rows) {
+      if (
+        typeof row.latitude === 'number' &&
+        typeof row.longitude === 'number' &&
+        Number.isFinite(row.latitude) &&
+        Number.isFinite(row.longitude)
+      ) {
+        points.push({
+          latitude: row.latitude,
+          longitude: row.longitude,
+        });
+      }
+    }
+
+    if (rows.length < MAP_PIN_PAGE_SIZE) {
+      break;
+    }
+  }
+
+  return points;
+}
+
+async function getUserSpotHotspot(config: SupabaseConfig): Promise<Response> {
+  try {
+    const hotspot = densestUserSpotHotspot(
+      await fetchUserGeneratedSpotPoints(config)
+    );
+    if (!hotspot) {
+      return Response.json({ latitude: null, longitude: null, count: 0 });
+    }
+    return Response.json(hotspot);
+  } catch (error) {
+    console.error('Loading user spot hotspot failed:', error);
+    return Response.json(
+      { error: 'Couldn’t load the map start location right now.' },
+      { status: 500 }
+    );
+  }
 }
 
 async function getSpotById(

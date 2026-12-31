@@ -59,6 +59,13 @@ describe('mapSpotsCache parsers', () => {
     expect(entry?.spots).toHaveLength(MAP_SPOTS_PER_AREA_CAP);
     expect(entry?.bounds).toEqual(bounds);
     expect(parseCachedMapSpotsEntry({ fetchedAt: '' })).toBeNull();
+    expect(
+      parseCachedMapSpotsEntry({
+        spots: [makeSpot({ id: 'world' })],
+        fetchedAt: '2026-03-01T00:00:00.000Z',
+        bounds: null,
+      })
+    ).toBeNull();
   });
 
   it('keeps only the newest areas when parsing', () => {
@@ -99,7 +106,7 @@ describe('mapSpotsCache helpers', () => {
     expect(seeded.map((spot) => spot.id).sort()).toEqual(['a', 'c']);
   });
 
-  it('picks the last full pin list before leftover school or nearby caches', () => {
+  it('picks the last viewport when it still covers the camera', () => {
     const cache = {
       'school-1': {
         spots: [makeSpot({ id: 'campus' })],
@@ -128,7 +135,7 @@ describe('mapSpotsCache helpers', () => {
     );
     expect(
       pickCachedMapSpots(cache, { latitude: 40, longitude: -105 })?.key
-    ).toBe(LAST_MAP_VIEWPORT_CACHE_KEY);
+    ).toBe('elsewhere');
     expect(pickCachedMapSpots(cache, {})?.key).toBe(LAST_MAP_VIEWPORT_CACHE_KEY);
     expect(pickCachedMapSpots({}, {})).toBeNull();
 

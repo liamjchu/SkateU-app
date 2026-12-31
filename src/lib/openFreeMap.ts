@@ -318,6 +318,9 @@ export function getCreateMapLibreMapScript({
                 if (typeof window.ensureSpotLayers === 'function') {
                   window.ensureSpotLayers();
                 }
+                if (typeof window.setupUserLocationLayers === 'function') {
+                  window.setupUserLocationLayers();
+                }
                 if (window.currentLayer === 'satellite') {
                   window.setMapLayer('satellite');
                 }

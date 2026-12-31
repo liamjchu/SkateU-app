@@ -5,7 +5,10 @@ import { getApiUrl } from '../lib/api';
 import { getClientStorage } from '../lib/clientStorage';
 import { isFreshTimestamp, USER_SPOTS_FRESH_MS } from '../lib/freshness';
 import { HOME_SPOTS_PAGE_SIZE } from '../lib/homeFeed';
-import { type MapViewportBounds } from '../lib/mapSpotsBounds';
+import {
+  boundsQueryString,
+  type MapViewportBounds,
+} from '../lib/mapSpotsBounds';
 import {
   boundsContainPoint,
   LAST_MAP_VIEWPORT_CACHE_KEY,
@@ -97,6 +100,9 @@ type SpotsState = {
     accessToken?: string,
     options?: {
       cacheSchoolId?: string | null;
+      bounds?: MapViewportBounds;
+      /** Unpadded camera viewport stored as `mapBounds`. */
+      displayBounds?: MapViewportBounds;
     }
   ) => Promise<void>;
   fetchSpotDetails: (id: string, accessToken?: string) => Promise<Spot | null>;
@@ -155,8 +161,6 @@ function withReportedSpot(ids: string[], spotId: string): string[] {
 
 // Reads stay short, while mutations get enough time for moderation and image upload.
 const REQUEST_TIMEOUT_MS = 10_000;
-/** Full lean pin lists are large; give the map fetch more time than other GETs. */
-const MAP_SPOTS_TIMEOUT_MS = 30_000;
 const MUTATION_TIMEOUT_MS = SPOT_SUBMISSION_TIMEOUT_MS;
 const SAVE_TIMEOUT_ERROR = 'Saving this spot timed out. Please try again.';
 
@@ -877,16 +881,33 @@ export const useSpotsStore = create<SpotsState>()(
     accessToken?: string,
     options?: {
       cacheSchoolId?: string | null;
+      bounds?: MapViewportBounds;
+      displayBounds?: MapViewportBounds;
     }
   ) => {
+    const bounds = options?.bounds;
+    // Never download the world pin list. ~29k OSM parks made first open take
+    // ~30s and then hitch while every marker was injected into the WebView.
+    if (!bounds) {
+      return;
+    }
+
     const requestVersion = ++spotsRequestVersion;
     const mutationVersion = spotLikeMutationVersion;
+    const storedBounds = options?.displayBounds ?? bounds;
     if (get().spots.length === 0) {
       get().restoreCachedMapSpots({
         schoolId: options?.cacheSchoolId,
+        latitude: (storedBounds.minLat + storedBounds.maxLat) / 2,
+        longitude: (storedBounds.minLng + storedBounds.maxLng) / 2,
       });
     }
     const hasCache = get().spotsFetchedAt !== null || get().spots.length > 0;
+    const cacheSchoolId =
+      typeof options?.cacheSchoolId === 'string' &&
+      options.cacheSchoolId.length > 0
+        ? options.cacheSchoolId
+        : LAST_MAP_VIEWPORT_CACHE_KEY;
 
     if (requestVersion === spotsRequestVersion) {
       set({ loading: !hasCache, error: null });
@@ -894,15 +915,13 @@ export const useSpotsStore = create<SpotsState>()(
 
     try {
       const response = await fetchGetWithRetry(
-        getApiUrl('/api/spots?fields=map'),
+        getApiUrl(`/api/spots?${boundsQueryString(bounds, { mapPins: true })}`),
         {
           method: 'GET',
           headers: accessToken
             ? { Authorization: `Bearer ${accessToken}` }
             : undefined,
-        },
-        MAX_GET_ATTEMPTS,
-        MAP_SPOTS_TIMEOUT_MS
+        }
       );
 
       if (!response.ok) {
@@ -921,26 +940,32 @@ export const useSpotsStore = create<SpotsState>()(
         return;
       }
 
-      const nextSpots = parseSpots(data.spots);
+      const nextSpots = parseSpots(data.spots).filter((spot) =>
+        boundsContainPoint(bounds, spot.latitude, spot.longitude)
+      );
       const fetchedAt = new Date().toISOString();
       const cacheEntry = {
         spots: nextSpots,
         fetchedAt,
-        bounds: null,
+        bounds: storedBounds,
       };
 
       // An empty result is a success, not an error (Req 9.5).
       set((state) => ({
         spots: withFocusedMapSpot(nextSpots, state.focusedMapSpot),
         schoolId: ALL_SPOTS_SCOPE,
-        mapBounds: null,
+        mapBounds: storedBounds,
         spotsFetchedAt: fetchedAt,
         spotsFromCache: false,
         loading: false,
         error: null,
         cachedMapSpotsBySchool: upsertCachedMapSpotsBySchool(
-          state.cachedMapSpotsBySchool,
-          LAST_MAP_VIEWPORT_CACHE_KEY,
+          upsertCachedMapSpotsBySchool(
+            state.cachedMapSpotsBySchool,
+            LAST_MAP_VIEWPORT_CACHE_KEY,
+            cacheEntry
+          ),
+          cacheSchoolId,
           cacheEntry
         ),
       }));
@@ -1096,7 +1121,7 @@ export const useSpotsStore = create<SpotsState>()(
     const created = data.spot;
     set((state) => {
       const inViewport =
-        state.mapBounds !== null &&
+        state.mapBounds === null ||
         boundsContainPoint(
           state.mapBounds,
           created.latitude,
@@ -1697,9 +1722,9 @@ export const useSpotsStore = create<SpotsState>()(
 
         return {
           ...currentState,
-          // Restore the last full pin list immediately so the map can paint
-          // cached spots before the live fetch returns. Camera bounds stay
-          // unset so a stale viewport cannot pin the bootstrap map.
+          // Restore the last viewport pin list immediately so the map can
+          // paint cached spots before the live fetch returns. Camera bounds
+          // stay unset so a stale viewport cannot pin the bootstrap map.
           spots: restoredMapPins,
           schoolId: restoredMapPins.length > 0 ? ALL_SPOTS_SCOPE : null,
           spotsFetchedAt: lastMapPins?.fetchedAt ?? null,

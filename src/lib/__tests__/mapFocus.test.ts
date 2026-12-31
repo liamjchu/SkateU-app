@@ -84,7 +84,7 @@ describe('resolveMapOpenFocus', () => {
     userLatitude: null,
     userLongitude: null,
     locationStatus: 'requesting' as const,
-    schoolsHydrated: true,
+    fallbackReady: true,
     gpsWaitExpired: false,
   };
 
@@ -137,6 +137,16 @@ describe('resolveMapOpenFocus', () => {
         gpsWaitExpired: true,
       })
     ).toEqual({ action: 'fallback' });
+  });
+
+  it('keeps waiting for a hotspot after location is denied', () => {
+    expect(
+      resolveMapOpenFocus({
+        ...waiting,
+        locationStatus: 'denied',
+        fallbackReady: false,
+      })
+    ).toEqual({ action: 'wait' });
   });
 });
 
