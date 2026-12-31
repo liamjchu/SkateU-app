@@ -25,6 +25,11 @@ type TestWindow = Window &
   typeof globalThis & {
     maplibregl: {
       Map: new (options: object) => MapMock;
+      Marker: new (options: object) => {
+        setLngLat: (lngLat: [number, number]) => unknown;
+        addTo: (map: MapMock) => unknown;
+        remove: () => void;
+      };
     };
     ReactNativeWebView: { postMessage: (message: string) => void };
     currentLayer: LocationMapLayer;
@@ -78,6 +83,14 @@ function installMap(initialLayer: LocationMapLayer = 'default'): Harness {
     Map: function Map() {
       return map;
     } as unknown as new (options: object) => MapMock,
+    Marker: function Marker() {
+      const marker = {
+        setLngLat: () => marker,
+        addTo: () => marker,
+        remove: () => undefined,
+      };
+      return marker;
+    } as unknown as TestWindow['maplibregl']['Marker'],
   };
   testWindow.ReactNativeWebView = {
     postMessage: (message) => {
