@@ -35,10 +35,35 @@ describe('product tour copy', () => {
       'xp-ranks',
       'keep-exploring',
     ]);
+    expect(PRODUCT_TOUR_SLIDES.map((slide) => slide.imageKey)).toEqual([
+      'welcome',
+      'findSpots',
+      'useSpot',
+      'addSpot',
+      'xpRanks',
+      'keepExploring',
+    ]);
+    expect(PRODUCT_TOUR_SLIDES[0]?.title).toBe('Welcome to SkateU');
+    expect(PRODUCT_TOUR_SLIDES[0]?.body).toBe(
+      'School campuses are packed with skatespots that most people walk right past. SkateU helps you find them and brings skaters together to share the spots they know with people on and off campus and around the world.'
+    );
+    expect(PRODUCT_TOUR_SLIDES[1]?.body).toBe(
+      'Search for or save a school, explore the map, switch to satellite mode, press the crosshair icon to zoom to your location, and tap a pin to view skateparks and spots.'
+    );
     expect(PRODUCT_TOUR_SLIDES[2]?.body.toLowerCase()).toContain('sign up');
+    expect(PRODUCT_TOUR_SLIDES[2]?.body.toLowerCase()).not.toContain('walking');
+    expect(PRODUCT_TOUR_SLIDES[3]?.body).toContain('help grow the community');
     expect(PRODUCT_TOUR_SLIDES[4]?.body).toContain('10 XP');
+    expect(PRODUCT_TOUR_SLIDES[4]?.body).toContain('skatepark photos');
+    expect(PRODUCT_TOUR_SLIDES[4]?.body).toContain(
+      'Comments describing skateparks earn you 2 XP'
+    );
+    expect(PRODUCT_TOUR_SLIDES[4]?.body).toContain('Unlock new badges');
     expect(PRODUCT_TOUR_SLIDES[4]?.body).toContain('Hobbyist');
     expect(PRODUCT_TOUR_SLIDES[4]?.body).toContain('Pro');
+    expect(PRODUCT_TOUR_SLIDES[5]?.body).toBe(
+      "Home shows schools and latest spots, Feed is for browsing, and Profile holds your XP, follows, badges, spots you've added, and more. Enjoy SkateU and have fun finding and helping others find new places to skate!"
+    );
   });
 });
 

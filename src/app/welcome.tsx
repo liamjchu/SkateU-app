@@ -78,10 +78,10 @@ export default function WelcomeScreen() {
     }
   };
 
-  const skipLabel = isReplay ? 'Done' : 'Skip';
+  const skipLabel = 'Close';
   const primaryLabel = isLastSlide
     ? isReplay
-      ? 'Done'
+      ? 'Close'
       : 'Get started'
     : 'Next';
 
@@ -100,7 +100,7 @@ export default function WelcomeScreen() {
           accessibilityRole="button"
           accessibilityLabel={skipLabel}
         >
-          <Text className="font-outfit-semibold text-base text-muted">
+          <Text className="font-outfit-semibold text-base text-[#007AFF]">
             {skipLabel}
           </Text>
         </FeedbackPressable>
@@ -108,6 +108,7 @@ export default function WelcomeScreen() {
 
       <FlatList
         ref={listRef}
+        className="flex-1"
         data={PRODUCT_TOUR_SLIDES}
         keyExtractor={(item) => item.id}
         horizontal
