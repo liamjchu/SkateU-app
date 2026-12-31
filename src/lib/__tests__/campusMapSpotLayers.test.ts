@@ -43,6 +43,8 @@ describe('getCampusMapSpotLayersScript', () => {
     expect(script).toContain('window.applySpotSelectionPaint');
     expect(script).toContain("window.map.on('style.load'");
     expect(script).toContain('window.raiseSpotLayers');
+    expect(script).toContain('style.load retries the pin layers');
+    expect(script).toContain('} catch (_layerError) {}');
     expect(script).not.toContain('getClusterExpansionZoom');
     expect(script).toContain("window.selectSpot(null)");
     expect(script).not.toContain('unpkg.com/leaflet');

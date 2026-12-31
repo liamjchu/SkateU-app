@@ -115,10 +115,12 @@ export function getCampusMapSpotLayersScript({
 
           function addRasterPinImage(imageId, kind) {
             if (!window.map) return;
-            if (window.map.hasImage && window.map.hasImage(imageId)) return;
-            var imageData = rasterizePinImage(kind);
-            if (!imageData) return;
-            window.map.addImage(imageId, imageData, { pixelRatio: 2 });
+            try {
+              if (window.map.hasImage && window.map.hasImage(imageId)) return;
+              var imageData = rasterizePinImage(kind);
+              if (!imageData) return;
+              window.map.addImage(imageId, imageData, { pixelRatio: 2 });
+            } catch (_imageError) {}
           }
 
           function ensurePinImages() {
@@ -238,22 +240,26 @@ export function getCampusMapSpotLayersScript({
             if (!window.map || typeof window.map.moveLayer !== 'function') {
               return;
             }
-            eachPinLayer(function (layerId) {
-              window.map.moveLayer(layerId);
-            });
+            try {
+              eachPinLayer(function (layerId) {
+                window.map.moveLayer(layerId);
+              });
+            } catch (_raiseError) {}
           };
 
           window.applySpotSelectionPaint = function (selectedId) {
             if (!window.map) return;
-            eachPinLayer(function (layerId) {
-              var kind = layerId === SPOT_SKATEPARK_PINS_LAYER_ID ? 'skatepark' : 'street';
-              window.map.setFilter(layerId, kindFilter(kind, selectedId));
-              window.map.setPaintProperty(
-                layerId,
-                'icon-opacity',
-                selectedId ? PIN_OPACITY_DIMMED : 1
-              );
-            });
+            try {
+              eachPinLayer(function (layerId) {
+                var kind = layerId === SPOT_SKATEPARK_PINS_LAYER_ID ? 'skatepark' : 'street';
+                window.map.setFilter(layerId, kindFilter(kind, selectedId));
+                window.map.setPaintProperty(
+                  layerId,
+                  'icon-opacity',
+                  selectedId ? PIN_OPACITY_DIMMED : 1
+                );
+              });
+            } catch (_paintError) {}
           };
 
           function bindLayerClicks(layerId) {
@@ -326,31 +332,38 @@ export function getCampusMapSpotLayersScript({
 
           window.ensureSpotLayers = function () {
             if (!window.map) return;
+            // MapLibre throws "Style is not done loading" for getSource/addLayer
+            // until the current style finishes. Catch that here so map init can
+            // still post WEBVIEW_READY; style.load retries the pin layers.
             try {
               addSpotLayers();
               var source = window.map.getSource(SPOTS_SOURCE_ID);
               if (source && typeof source.setData === 'function') {
                 source.setData(spotsToGeoJson(window._skateuSpotData));
               }
+              window.raiseSpotLayers();
+              if (typeof window.setupUserLocationLayers === 'function') {
+                window.setupUserLocationLayers();
+              }
             } catch (_layerError) {}
-            window.raiseSpotLayers();
-            if (typeof window.setupUserLocationLayers === 'function') {
-              window.setupUserLocationLayers();
-            }
           };
 
           window.renderSpots = function (spotsData) {
             window._skateuSpotData = Array.isArray(spotsData) ? spotsData : [];
             spotsToGeoJson(window._skateuSpotData);
             if (!window.map) return;
-            var source = window.map.getSource(SPOTS_SOURCE_ID);
-            if (!source) {
+            try {
+              var source = window.map.getSource(SPOTS_SOURCE_ID);
+              if (!source) {
+                window.ensureSpotLayers();
+                return;
+              }
+              source.setData(spotsToGeoJson(window._skateuSpotData));
+              if (window.selectedSpotId && window.selectSpot) {
+                window.selectSpot(window.selectedSpotId, { pop: false });
+              }
+            } catch (_renderError) {
               window.ensureSpotLayers();
-              return;
-            }
-            source.setData(spotsToGeoJson(window._skateuSpotData));
-            if (window.selectedSpotId && window.selectSpot) {
-              window.selectSpot(window.selectedSpotId, { pop: false });
             }
           };
 

@@ -47,6 +47,7 @@ describe('leafletUserLocation javascript helpers', () => {
     expect(script).toContain('skateu-user-dot');
     expect(script).toContain('window.setupUserLocationLayers');
     expect(script).toContain("window.map.on('style.load'");
+    expect(script).toContain('} catch (_userLayerError) {}');
     expect(CLEAR_USER_LOCATION_JAVASCRIPT).toContain('clearUserLocation');
   });
 });

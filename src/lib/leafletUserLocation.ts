@@ -96,32 +96,34 @@ export function getLeafletUserLocationScript(): string {
             if (!window.map) {
               return;
             }
-            if (!window.map.getSource('user-location')) {
-              window.map.addSource('user-location', {
-                type: 'geojson',
-                data: emptyCollection(),
-              });
-              window.map.addLayer({
-                id: 'user-accuracy',
-                type: 'circle',
-                source: 'user-location',
-                filter: ['==', ['get', 'kind'], 'accuracy'],
-                paint: {
-                  'circle-radius': ['coalesce', ['get', 'radiusPx'], 0],
-                  'circle-color': '#1A73E8',
-                  'circle-opacity': 0.16,
-                  'circle-stroke-width': 1,
-                  'circle-stroke-color': '#1A73E8',
-                  'circle-stroke-opacity': 0.35,
-                },
-              });
-              if (!window._skateuUserLocationZoomBound) {
-                window._skateuUserLocationZoomBound = true;
-                window.map.on('zoom', renderAccuracyCircle);
+            try {
+              if (!window.map.getSource('user-location')) {
+                window.map.addSource('user-location', {
+                  type: 'geojson',
+                  data: emptyCollection(),
+                });
+                window.map.addLayer({
+                  id: 'user-accuracy',
+                  type: 'circle',
+                  source: 'user-location',
+                  filter: ['==', ['get', 'kind'], 'accuracy'],
+                  paint: {
+                    'circle-radius': ['coalesce', ['get', 'radiusPx'], 0],
+                    'circle-color': '#1A73E8',
+                    'circle-opacity': 0.16,
+                    'circle-stroke-width': 1,
+                    'circle-stroke-color': '#1A73E8',
+                    'circle-stroke-opacity': 0.35,
+                  },
+                });
+                if (!window._skateuUserLocationZoomBound) {
+                  window._skateuUserLocationZoomBound = true;
+                  window.map.on('zoom', renderAccuracyCircle);
+                }
               }
-            }
-            layersReady = true;
-            renderUserLocation();
+              layersReady = true;
+              renderUserLocation();
+            } catch (_userLayerError) {}
           }
 
           window.setupUserLocationLayers = setupUserLocationLayers;

@@ -147,7 +147,7 @@ const MAP_ATTRIBUTION_SHORT = {
 } as const;
 
 /** Bump when marker payload shape changes so iOS WebViews remount (Fast Refresh keeps stale DOM). */
-const MAP_MARKER_SCHEMA = 'gpu-kind-pins-shadow';
+const MAP_MARKER_SCHEMA = 'gpu-kind-pins-style-ready';
 
 function toMapPinMarkers(
   spots: { id: string; latitude: number; longitude: number; name: string; kind?: string }[]
@@ -722,11 +722,15 @@ export default function MapScreen() {
         };
 
         window.markers = {};
-        ${getCampusMapPinScript()}
-        ${getCampusMapSpotLayersScript({
-          streetPinDataUri: pinDataUriForKind('street'),
-          skateparkPinDataUri: pinDataUriForKind('skatepark'),
-        })}
+        try {
+          ${getCampusMapPinScript()}
+          ${getCampusMapSpotLayersScript({
+            streetPinDataUri: pinDataUriForKind('street'),
+            skateparkPinDataUri: pinDataUriForKind('skatepark'),
+          })}
+        } catch (_pinError) {
+          // style.load retries pin layers after the map is ready.
+        }
 
         window.onMapReady(function () {
           if (window.map && typeof window.map.on === 'function') {
@@ -743,6 +747,9 @@ export default function MapScreen() {
               ${EXPANDED_SHEET_CONTENT_HEIGHT + 16},
               ${exploreChromeHeight}
             );
+          }
+          if (typeof window.ensureSpotLayers === 'function') {
+            window.ensureSpotLayers();
           }
           if (typeof window.renderSpots === 'function') {
             window.renderSpots(${jsonForInlineScript(toMapPinMarkers(spotsRef.current))});
@@ -1791,6 +1798,12 @@ export default function MapScreen() {
 
       if (data.type === 'CONSOLE_ERROR') {
         if (webViewReadyRef.current) {
+          return;
+        }
+        if (
+          typeof data.message === 'string' &&
+          data.message.indexOf('Style is not done loading') !== -1
+        ) {
           return;
         }
 
