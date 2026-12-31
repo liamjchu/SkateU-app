@@ -272,8 +272,6 @@ export default function MapScreen() {
     string | null
   >(null);
   const lastMarkerPressRef = useRef<{ id: string; at: number } | null>(null);
-  const [emptySpotsNoticeDismissed, setEmptySpotsNoticeDismissed] =
-    useState(false);
   const sheetHeight = useSharedValue(0);
   const sheetTranslateY = useSharedValue(0);
   const sheetStartY = useSharedValue(0);
@@ -875,7 +873,6 @@ export default function MapScreen() {
         bounds: queryBoundsForSearch(cameraBounds),
         displayBounds: cameraBounds,
       });
-      setEmptySpotsNoticeDismissed(false);
     },
     [fetchSpots, schoolId, session?.access_token]
   );
@@ -943,7 +940,6 @@ export default function MapScreen() {
     useCallback(() => {
       releaseNavigationLock();
       openingAddSpotRef.current = false;
-      setEmptySpotsNoticeDismissed(false);
       setCommentsCoveringViewer(false);
     }, [schoolId])
   );
@@ -2287,42 +2283,6 @@ export default function MapScreen() {
               Loading spots…
             </Text>
           </View>
-        </View>
-      ) : null}
-
-      {mapStatus === 'ready' &&
-      !loading &&
-      !error &&
-      spotsFetchedAt &&
-      spots.length === 0 &&
-      !emptySpotsNoticeDismissed ? (
-        <View className="absolute left-6 right-6 top-1/2 z-30 -translate-y-1/2 items-center rounded-2xl bg-field px-6 py-6">
-            <FeedbackPressable
-              haptic="selection"
-              onPress={() => setEmptySpotsNoticeDismissed(true)}
-              className="absolute right-3 top-3 h-10 w-10 items-center justify-center rounded-full bg-surface-soft"
-              accessibilityRole="button"
-              accessibilityLabel="Dismiss empty campus message"
-              accessibilityHint="Hides this message so you can move around the map"
-            >
-              <Ionicons name="close" size={18} color={colors.muted} />
-            </FeedbackPressable>
-            <Feather name="map-pin" size={28} color={colors.accent} />
-            <Text className="mt-3 text-center font-outfit-bold text-xl text-ink">
-              No skate spots here yet
-            </Text>
-            <Text className="mt-1.5 text-center font-outfit-medium text-sm text-muted-strong">
-              Be the first to drop a spot.
-            </Text>
-            <FeedbackPressable
-              onPress={handleAddSpotPress}
-              pressLockMs={700}
-              className="mt-5 rounded-2xl bg-accent px-5 py-3"
-              accessibilityRole="button"
-              accessibilityLabel="Add the first spot"
-            >
-              <Text className="font-outfit-bold text-base text-brand">Add the first spot</Text>
-            </FeedbackPressable>
         </View>
       ) : null}
 
