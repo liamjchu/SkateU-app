@@ -24,6 +24,7 @@ describe('getCampusMapSpotLayersScript', () => {
     expect(script).toContain("'skatepark'");
     expect(script).toContain('window.renderSpots');
     expect(script).toContain('window.appendSpots');
+    expect(script).toContain('window._skateuSpotData || []).concat(next)');
     expect(script).toContain('setData');
     expect(script).toContain('icon-allow-overlap');
     expect(script).toContain('rasterizePinImage');

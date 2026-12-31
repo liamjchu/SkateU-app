@@ -16,6 +16,12 @@ type HelpRow = {
 
 const HELP_ROWS: HelpRow[] = [
   {
+    href: '/welcome?replay=1',
+    icon: 'help-circle',
+    title: 'How SkateU works',
+    subtitle: 'Replay the tour of maps, spots, and XP.',
+  },
+  {
     href: '/help/contact',
     icon: 'mail',
     title: 'Contact SkateU',

@@ -515,6 +515,35 @@ describe('GET /api/spots', () => {
     expect(spotsUrl.searchParams.get('and')).toContain('latitude.gte.30');
   });
 
+  it('returns the densest user-generated spot cluster for hotspot=1', async () => {
+    setConfigured();
+    const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>
+      jsonResponse([
+        { latitude: 41.826, longitude: -71.402 },
+        { latitude: 41.827, longitude: -71.401 },
+        { latitude: 41.825, longitude: -71.403 },
+        { latitude: 34.05, longitude: -118.25 },
+      ])
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    const response = await GET(
+      new Request('https://app.test/api/spots?hotspot=1')
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      latitude: number;
+      longitude: number;
+      count: number;
+    };
+    expect(body.count).toBe(3);
+    expect(body.latitude).toBeCloseTo(41.826, 3);
+    expect(body.longitude).toBeCloseTo(-71.402, 3);
+    const spotsUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(spotsUrl.searchParams.get('kind')).toBe('eq.street');
+    expect(spotsUrl.searchParams.get('select')).toBe('latitude,longitude');
+  });
+
   it('returns lean map pins for a viewport when fields=map', async () => {
     setConfigured();
     const fetchMock: FetchMock = jest.fn(async (_input: string | URL | Request) =>

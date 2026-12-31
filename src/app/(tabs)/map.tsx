@@ -55,13 +55,14 @@ import {
     buildSetUserLocationJavascript,
     CLEAR_USER_LOCATION_JAVASCRIPT,
     getLeafletUserLocationScript,
+    USER_LOCATION_DOT_CSS,
 } from '../../lib/leafletUserLocation';
 import {
     buildFlyToCampusJavascript,
     buildSetCampusCenterJavascript,
     DEFAULT_MAP_CENTER,
-    densestSchool,
     fetchNearestSchoolClient,
+    fetchUserSpotHotspotClient,
     isUnsetMapCenter,
     MAP_GPS_WAIT_MS,
     mapExploreChromeContentHeight,
@@ -69,10 +70,18 @@ import {
     parseMapRouteFocus,
     resolveMapOpenFocus,
 } from '../../lib/mapFocus';
+import type { UserSpotHotspot } from '../../lib/userSpotHotspot';
 import {
     isFreshTimestamp,
     MAP_SPOTS_FRESH_MS,
 } from '../../lib/freshness';
+import {
+    mapViewportBoundsNearlyEqual,
+    queryBoundsForSearch,
+    shouldOfferSearchThisArea,
+    viewportForCamera,
+    type MapViewportBounds,
+} from '../../lib/mapSpotsBounds';
 import {
     getCreateMapLibreMapScript,
     insertInlineMapLibreScript,
@@ -201,8 +210,6 @@ export default function MapScreen() {
   const cachedMapSpotsBySchool = useSpotsStore((s) => s.cachedMapSpotsBySchool);
   const mapLibreJs = useMapLibreJs();
   const schools = useSchools((state) => state.schools);
-  const popularSchools = useSchools((state) => state.popularSchools);
-  const schoolsHydrated = useSchools((state) => state.hasHydrated);
   const upsertSchool = useSchools((state) => state.upsertSchool);
   const favoriteSchoolIds = useFavorites((state) => state.favoriteSchoolIds);
   const toggleFavoriteSchool = useFavorites((state) => state.toggleFavoriteSchool);
@@ -327,6 +334,10 @@ export default function MapScreen() {
   const appliedInitialFocusRef = useRef(false);
   const appliedFallbackFocusRef = useRef(false);
   const [gpsWaitExpired, setGpsWaitExpired] = useState(false);
+  const [userSpotHotspot, setUserSpotHotspot] = useState<UserSpotHotspot | null>(
+    null
+  );
+  const [hotspotReady, setHotspotReady] = useState(false);
   const openingAddSpotRef = useRef(false);
 
   useEffect(() => {
@@ -371,6 +382,30 @@ export default function MapScreen() {
   }, [hasUserChosenFocus, userLocation, userLocationStatus]);
 
   useEffect(() => {
+    let cancelled = false;
+    void fetchUserSpotHotspotClient()
+      .then((hotspot) => {
+        if (!cancelled) {
+          setUserSpotHotspot(hotspot);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setUserSpotHotspot(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHotspotReady(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     const decision = resolveMapOpenFocus({
       hasUserChosenFocus,
       appliedInitialFocus: appliedInitialFocusRef.current,
@@ -378,7 +413,7 @@ export default function MapScreen() {
       userLatitude: userLocation?.latitude ?? null,
       userLongitude: userLocation?.longitude ?? null,
       locationStatus: userLocationStatus,
-      schoolsHydrated,
+      fallbackReady: hotspotReady,
       gpsWaitExpired,
     });
 
@@ -395,15 +430,11 @@ export default function MapScreen() {
       return;
     }
 
-    // Explore without forcing a campus chip. Use the densest campus coords as
-    // a useful starting camera only — school focus stays optional/search-driven.
-    const fallbackSchool = densestSchool(
-      popularSchools.length > 0 ? popularSchools : schools
-    );
+    // Location off: open on the densest cluster of user-generated spots.
     appliedInitialFocusRef.current = true;
     appliedFallbackFocusRef.current = true;
-    if (fallbackSchool) {
-      setCoordinateFocus(fallbackSchool.lat, fallbackSchool.lng, {
+    if (userSpotHotspot) {
+      setCoordinateFocus(userSpotHotspot.latitude, userSpotHotspot.longitude, {
         chosen: false,
       });
       return;
@@ -417,12 +448,11 @@ export default function MapScreen() {
   }, [
     gpsWaitExpired,
     hasUserChosenFocus,
-    popularSchools,
-    schools,
-    schoolsHydrated,
+    hotspotReady,
     setCoordinateFocus,
     userLocation,
     userLocationStatus,
+    userSpotHotspot,
   ]);
 
   useEffect(() => {
@@ -520,16 +550,6 @@ export default function MapScreen() {
     (liveSheetSpots.length > 1 ? 28 : 0);
 
   const htmlMapLayerRef = useRef<'default' | 'satellite'>(initialMapLayer);
-  const mapPinSignature = useMemo(
-    () =>
-      toMapPinMarkers(spots)
-        .map(
-          (spot) =>
-            `${spot.id}:${spot.latitude}:${spot.longitude}:${spot.kind}:${spot.name}`
-        )
-        .join('|'),
-    [spots]
-  );
   const spotAccessibilityActions = useMemo(
     () =>
       spots.map((spot) => ({
@@ -554,6 +574,7 @@ export default function MapScreen() {
       #map { height: 100%; width: 100%; }
       ${getMapLibreBaseCss()}
       ${CAMPUS_MAP_PIN_CSS}
+      ${USER_LOCATION_DOT_CSS}
     </style>
   </head>
   <body>
@@ -745,7 +766,7 @@ export default function MapScreen() {
   </body>
   </html>
   `, mapLibreJs ?? '');
-  }, [exploreChromeHeight, initialSpotId, mapAttempt, mapLibreJs, spotsHydrated]);
+  }, [exploreChromeHeight, initialSpotId, mapAttempt, mapLibreJs]);
 
   const webViewSource = useMemo(
     () => ({ html, baseUrl: MAP_WEBVIEW_BASE_URL }),
@@ -789,8 +810,11 @@ export default function MapScreen() {
       const chunk = JSON.stringify(
         spotMarkers.slice(index, index + MAP_MARKER_CHUNK_SIZE)
       );
+      const isLastChunk = index + MAP_MARKER_CHUNK_SIZE >= spotMarkers.length;
       webViewRef.current.injectJavaScript(
-        `if (window.appendSpots) { window.appendSpots(${chunk}); } true;`
+        isLastChunk
+          ? `if (window.appendSpots) { window.appendSpots(${chunk}); } if (window.renderSpots) { window.renderSpots(window._skateuSpotData); } true;`
+          : `if (window.appendSpots) { window.appendSpots(${chunk}); } true;`
       );
     }
   }, []);
@@ -822,14 +846,35 @@ export default function MapScreen() {
     webViewRef.current?.injectJavaScript(buildSelectSpotJavascript(selectedSpotId));
   }, [mapStatus, selectedSpotId]);
 
-  const loadAllMapSpots = useCallback(async () => {
-    await fetchSpots(session?.access_token, {
-      cacheSchoolId: schoolId ?? null,
-    });
-    setEmptySpotsNoticeDismissed(false);
-  }, [fetchSpots, schoolId, session?.access_token]);
+  const [currentViewportBounds, setCurrentViewportBounds] =
+    useState<MapViewportBounds | null>(null);
+  const viewportFetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
-  // Cold start / offline: restore the last full pin cache while the live list loads.
+  const loadSpotsForBounds = useCallback(
+    async (bounds: MapViewportBounds) => {
+      const cameraBounds = viewportForCamera(
+        bounds,
+        (bounds.minLat + bounds.maxLat) / 2,
+        (bounds.minLng + bounds.maxLng) / 2
+      );
+      if (!cameraBounds) {
+        return;
+      }
+
+      await fetchSpots(session?.access_token, {
+        cacheSchoolId: schoolId ?? null,
+        bounds: queryBoundsForSearch(cameraBounds),
+        displayBounds: cameraBounds,
+      });
+      setEmptySpotsNoticeDismissed(false);
+    },
+    [fetchSpots, schoolId, session?.access_token]
+  );
+
+  // Cold start / offline: restore the last viewport pin cache while the live
+  // list loads. Ignore leftover world-pin dumps from the previous map build.
   useEffect(() => {
     if (!spotsHydrated) {
       return;
@@ -856,8 +901,34 @@ export default function MapScreen() {
   ]);
 
   useEffect(() => {
-    void loadAllMapSpots();
-  }, [loadAllMapSpots]);
+    if (mapStatus !== 'ready' || !currentViewportBounds) {
+      return;
+    }
+
+    const loadedBounds = useSpotsStore.getState().mapBounds;
+    const fetchedAt = useSpotsStore.getState().spotsFetchedAt;
+    const fromCache = useSpotsStore.getState().spotsFromCache;
+    const needsFetch =
+      fromCache ||
+      !fetchedAt ||
+      shouldOfferSearchThisArea(loadedBounds, currentViewportBounds);
+    if (!needsFetch) {
+      return;
+    }
+
+    if (viewportFetchTimerRef.current) {
+      clearTimeout(viewportFetchTimerRef.current);
+    }
+    viewportFetchTimerRef.current = setTimeout(() => {
+      void loadSpotsForBounds(currentViewportBounds);
+    }, 200);
+
+    return () => {
+      if (viewportFetchTimerRef.current) {
+        clearTimeout(viewportFetchTimerRef.current);
+      }
+    };
+  }, [currentViewportBounds, loadSpotsForBounds, mapStatus]);
 
   // Refetch when the screen regains focus so a spot just created on the
   // add-spot screen shows up on return.
@@ -894,23 +965,27 @@ export default function MapScreen() {
       const fromCache = useSpotsStore.getState().spotsFromCache;
       const hasPins = useSpotsStore.getState().spots.length > 0;
       const alreadyLoading = useSpotsStore.getState().loading;
+      const bounds =
+        currentViewportBounds ?? useSpotsStore.getState().mapBounds;
       if (
+        bounds &&
         !alreadyLoading &&
         (fromCache ||
           !hasPins ||
           !isFreshTimestamp(fetchedAt, MAP_SPOTS_FRESH_MS))
       ) {
-        void loadAllMapSpots();
+        void loadSpotsForBounds(bounds);
       }
     }, [
+      currentViewportBounds,
       fetchMySpots,
-      loadAllMapSpots,
+      loadSpotsForBounds,
       recoverStaleSubmittingDrafts,
       session?.access_token,
     ])
   );
 
-  const mapStatusBannerTop = insets.top + exploreChromeHeight;
+  const mapStatusBannerTop = insets.top + 8 + exploreChromeHeight + 10;
 
   useEffect(() => {
     if (!selectedSpotId) {
@@ -1081,8 +1156,12 @@ export default function MapScreen() {
   const retrySpots = useCallback(() => {
     missingSpotAlertedRef.current = undefined;
     didSelectInitialSpotRef.current = false;
-    void loadAllMapSpots();
-  }, [loadAllMapSpots]);
+    const bounds =
+      currentViewportBounds ?? useSpotsStore.getState().mapBounds;
+    if (bounds) {
+      void loadSpotsForBounds(bounds);
+    }
+  }, [currentViewportBounds, loadSpotsForBounds]);
 
   useEffect(() => {
     const requestedSpotId = focusSpotId ?? initialSpotId;
@@ -1670,9 +1749,20 @@ export default function MapScreen() {
         webViewRef.current?.injectJavaScript(`
           if (window.map && window.map.resize) { window.map.resize(); }
           if (typeof window.ensureSpotLayers === 'function') { window.ensureSpotLayers(); }
+          if (typeof window.setupUserLocationLayers === 'function') { window.setupUserLocationLayers(); }
           if (typeof window.sendCenter === 'function') { window.sendCenter(); }
           true;
         `);
+        const currentLocation = useLocationStore.getState().coords;
+        if (currentLocation) {
+          webViewRef.current?.injectJavaScript(
+            buildSetUserLocationJavascript(
+              currentLocation.latitude,
+              currentLocation.longitude,
+              currentLocation.accuracy
+            )
+          );
+        }
         return;
       }
 
@@ -1736,6 +1826,40 @@ export default function MapScreen() {
           latitude: data.latitude,
           longitude: data.longitude,
         };
+        const reportedBounds =
+          typeof data.minLat === 'number' &&
+          typeof data.maxLat === 'number' &&
+          typeof data.minLng === 'number' &&
+          typeof data.maxLng === 'number'
+            ? {
+                minLat: data.minLat,
+                maxLat: data.maxLat,
+                minLng: data.minLng,
+                maxLng: data.maxLng,
+              }
+            : null;
+        const cameraBounds = viewportForCamera(
+          reportedBounds,
+          data.latitude,
+          data.longitude
+        );
+        if (cameraBounds) {
+          setCurrentViewportBounds((current) => {
+            if (!current) {
+              return cameraBounds;
+            }
+            if (mapViewportBoundsNearlyEqual(current, cameraBounds)) {
+              return current;
+            }
+            const loadedBounds = useSpotsStore.getState().mapBounds;
+            if (
+              !shouldOfferSearchThisArea(loadedBounds ?? current, cameraBounds)
+            ) {
+              return current;
+            }
+            return cameraBounds;
+          });
+        }
         return;
       }
 

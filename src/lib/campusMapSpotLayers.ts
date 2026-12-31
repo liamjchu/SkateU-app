@@ -334,6 +334,9 @@ export function getCampusMapSpotLayersScript({
               }
             } catch (_layerError) {}
             window.raiseSpotLayers();
+            if (typeof window.setupUserLocationLayers === 'function') {
+              window.setupUserLocationLayers();
+            }
           };
 
           window.renderSpots = function (spotsData) {
@@ -354,7 +357,6 @@ export function getCampusMapSpotLayersScript({
           window.appendSpots = function (spotsData) {
             var next = Array.isArray(spotsData) ? spotsData : [];
             window._skateuSpotData = (window._skateuSpotData || []).concat(next);
-            window.renderSpots(window._skateuSpotData);
           };
 
           if (window.map && typeof window.map.on === 'function') {

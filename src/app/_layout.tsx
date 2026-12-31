@@ -8,8 +8,8 @@ import {
 } from '@expo-google-fonts/outfit';
 import * as Sentry from '@sentry/react-native';
 import * as Linking from 'expo-linking';
-import { SplashScreen, Stack, usePathname, useRouter, useSegments } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { SplashScreen, Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Platform, Text, View, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { PostHogErrorBoundary } from 'posthog-react-native';
@@ -34,6 +34,13 @@ import {
 } from '../lib/legalAcceptance';
 import { shouldLeaveAuthEntryRoute } from '../lib/authNavigation';
 import { loadBundledMapLibreJs } from '../lib/mapLibreBundle';
+import {
+    isProductTourReplay,
+    isSettledProductTourRoute,
+    productTourHomeHref,
+    shouldLeaveWelcomeRoute,
+    shouldRedirectToProductTour,
+} from '../lib/productTour';
 import { releaseNavigationLock } from '../lib/navigationGuard';
 import { toUserFacingError } from '../lib/userFacingError';
 import { useAuthNoticeStore } from '../store/authNoticeStore';
@@ -45,6 +52,7 @@ import { useFavorites } from '../store/favoritesStore';
 import { useFeedSeenStore } from '../store/feedSeenStore';
 import { useNotificationPreferencesStore } from '../store/notificationPreferencesStore';
 import { useNotificationsStore } from '../store/notificationsStore';
+import { useProductTourStore } from '../store/productTourStore';
 import { useProfileStore } from '../store/profileStore';
 import { useSchools } from '../store/schoolsStore';
 import { useSpotsStore } from '../store/spotsStore';
@@ -148,6 +156,9 @@ function RootLayout() {
   );
   const setSessionUserId = useSpotsStore((state) => state.setSessionUserId);
   const [cachesReady, setCachesReady] = useState(false);
+  const tourSeen = useProductTourStore((state) => state.seen);
+  const tourHydrated = useProductTourStore((state) => state.hasHydrated);
+  const hydrateProductTour = useProductTourStore((state) => state.hydrate);
   useXpFeedback();
   useAchievementUnlocks();
   useDraftSync();
@@ -196,6 +207,7 @@ function RootLayout() {
       useSchools.persist.rehydrate(),
       useProfileStore.persist.rehydrate(),
       useBlocksStore.persist.rehydrate(),
+      hydrateProductTour(),
     ]).finally(() => {
       setCachesReady(true);
     });
@@ -208,7 +220,7 @@ function RootLayout() {
     void loadBundledMapLibreJs().catch(() => {
       // Map screens fall back to the CDN loader if the bundle cannot be read.
     });
-  }, []);
+  }, [hydrateProductTour]);
 
   useEffect(() => {
     // Apple only returns an ID token during sign-in, so retain its stable user
@@ -314,7 +326,8 @@ function RootLayout() {
   const sessionReady = !authInitializing;
   const profileReady = !userId || profileLoaded;
   const profileBlocked = Boolean(userId && profileError);
-  const appReady = fontsReady && sessionReady && profileReady && cachesReady;
+  const appReady =
+    fontsReady && sessionReady && profileReady && cachesReady && tourHydrated;
 
   // Signed-in users without a username stay on onboarding until they pick one
   // and agree. Accounts that already have a username go through. Anonymous
@@ -325,18 +338,40 @@ function RootLayout() {
     profile,
   });
   const routeRoot = segments[0];
+  const searchParams = useGlobalSearchParams<{ replay?: string | string[] }>();
+  const productTourReplay = isProductTourReplay(searchParams.replay);
   const leavingAuthEntry = shouldLeaveAuthEntryRoute({
     userId,
     legalGate,
     passwordRecovery,
     routeRoot,
   });
+  const productTourRoute = useMemo(
+    () => ({
+      legalGate,
+      tourHydrated,
+      tourSeen,
+      replay: productTourReplay,
+      passwordRecovery,
+      routeRoot,
+    }),
+    [
+      legalGate,
+      passwordRecovery,
+      productTourReplay,
+      routeRoot,
+      tourHydrated,
+      tourSeen,
+    ]
+  );
   const routeSettled =
-    isSettledLegalRoute(legalGate, routeRoot) && !leavingAuthEntry;
+    isSettledLegalRoute(legalGate, routeRoot) &&
+    !leavingAuthEntry &&
+    isSettledProductTourRoute(productTourRoute);
   const bootSteps = [
     fontsReady,
     sessionReady,
-    cachesReady,
+    cachesReady && tourHydrated,
     !profileBlocked && profileReady,
     !profileBlocked && routeSettled,
   ];
@@ -346,6 +381,7 @@ function RootLayout() {
     enabled:
       appReady &&
       legalGate === 'none' &&
+      tourSeen &&
       Boolean(userId) &&
       Boolean(accessToken),
   });
@@ -363,7 +399,7 @@ function RootLayout() {
     }
 
     if (leavingAuthEntry) {
-      router.replace('/');
+      router.replace(productTourHomeHref(tourSeen));
       return;
     }
 
@@ -371,9 +407,27 @@ function RootLayout() {
       legalGate === 'none' &&
       (routeRoot === 'onboarding' || routeRoot === 'age-gate')
     ) {
+      router.replace(productTourHomeHref(tourSeen));
+      return;
+    }
+
+    if (shouldRedirectToProductTour(productTourRoute)) {
+      router.replace('/welcome');
+      return;
+    }
+
+    if (shouldLeaveWelcomeRoute(productTourRoute)) {
       router.replace('/');
     }
-  }, [appReady, leavingAuthEntry, legalGate, routeRoot, router]);
+  }, [
+    appReady,
+    leavingAuthEntry,
+    legalGate,
+    productTourRoute,
+    routeRoot,
+    router,
+    tourSeen,
+  ]);
 
   useEffect(() => {
     // Keep the native splash up until fonts are ready, then hand off to a
@@ -412,6 +466,7 @@ function RootLayout() {
       >
         <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
         <Stack.Screen name="onboarding" />
+        <Stack.Screen name="welcome" />
         <Stack.Screen name="age-gate" />
         <Stack.Screen name="age-restricted" />
         <Stack.Screen name="legal" />

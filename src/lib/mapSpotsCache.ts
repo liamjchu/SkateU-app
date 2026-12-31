@@ -4,7 +4,7 @@ import type { Spot } from '../types/spot';
 
 // Cap persisted map pins so AsyncStorage stays bounded.
 export const MAP_SPOTS_CACHE_AREA_CAP = 3;
-export const MAP_SPOTS_PER_AREA_CAP = 40000;
+export const MAP_SPOTS_PER_AREA_CAP = 1500;
 
 /** Fallback key when browsing without a focused campus. */
 export const LAST_MAP_VIEWPORT_CACHE_KEY = '__last_viewport__';
@@ -62,10 +62,18 @@ export function parseCachedMapSpotsEntry(
     return null;
   }
 
+  const bounds = parseMapViewportBoundsValue(value.bounds);
+  // Older builds cached every pin in the world with no viewport. Restoring
+  // that dump is what made the map stay blank and then hitch.
+  if (!bounds) {
+    return null;
+  }
+
+  const rawSpots = Array.isArray(value.spots) ? value.spots : [];
   return {
-    spots: capNewest(parseSpots(value.spots), MAP_SPOTS_PER_AREA_CAP),
+    spots: parseSpots(rawSpots.slice(0, MAP_SPOTS_PER_AREA_CAP)),
     fetchedAt,
-    bounds: parseMapViewportBoundsValue(value.bounds),
+    bounds,
   };
 }
 
@@ -163,8 +171,8 @@ export function boundsContainPoint(
 }
 
 /**
- * Pick cached map pins. The map now loads every pin globally, so prefer the
- * last full pin list over a leftover per-school cache.
+ * Pick cached map pins for the current camera. Prefer a leftover campus cache
+ * when the last viewport does not contain the point we are opening on.
  */
 export function pickCachedMapSpots(
   cache: CachedMapSpotsBySchool,
@@ -174,9 +182,19 @@ export function pickCachedMapSpots(
     longitude?: number | null;
   } = {}
 ): { key: string; entry: CachedMapSpotsEntry } | null {
+  const lat = options.latitude;
+  const lng = options.longitude;
+  const hasPoint =
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng);
+
   const lastViewport = cache[LAST_MAP_VIEWPORT_CACHE_KEY];
   if (lastViewport && lastViewport.spots.length > 0) {
-    return { key: LAST_MAP_VIEWPORT_CACHE_KEY, entry: lastViewport };
+    if (!hasPoint || boundsContainPoint(lastViewport.bounds, lat, lng)) {
+      return { key: LAST_MAP_VIEWPORT_CACHE_KEY, entry: lastViewport };
+    }
   }
 
   const schoolId = options.schoolId;
@@ -184,14 +202,7 @@ export function pickCachedMapSpots(
     return { key: schoolId, entry: cache[schoolId] };
   }
 
-  const lat = options.latitude;
-  const lng = options.longitude;
-  if (
-    typeof lat === 'number' &&
-    typeof lng === 'number' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
-  ) {
+  if (hasPoint) {
     const containing = Object.entries(cache)
       .filter(([, entry]) => boundsContainPoint(entry.bounds, lat, lng))
       .sort((a, b) => b[1].fetchedAt.localeCompare(a[1].fetchedAt));
